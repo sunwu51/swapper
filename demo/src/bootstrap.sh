@@ -26,7 +26,7 @@ fi
 tail -f spring.log &
 tail_pid=$!
 attempt=0
-until curl -fsS --max-time 10 http://127.0.0.1:8080/hello; do
+until curl -fs --max-time 10 http://127.0.0.1:8080/hello; do
   if ! kill -0 "$(cat spring.pid)" 2>/dev/null; then kill "$tail_pid"; exit 1; fi
   attempt=$((attempt + 1))
   if [ "$attempt" -ge 180 ]; then kill "$tail_pid"; echo 'Spring startup timed out'; exit 1; fi

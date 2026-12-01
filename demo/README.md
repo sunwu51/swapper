@@ -15,7 +15,9 @@ The example's `/hello` endpoint is available using **Call /hello**, or map port
 8080 in **Ports & URLs**.
 
 Try a Watch on class `demo.DemoApplication`, method `greet`, then call `/hello`.
-Use Change Body with `return "Hot swapped, " + $1;` and call again to see the
+Use Change Body with parameter type `java.lang.String`, select the Javassist
+engine, and enter `{ return "Hot swapped, " + $1; }`. Wait for the success log,
+then call again to see the
 change without restarting Spring. Each reload starts a fresh, ephemeral VM.
 
 Requires a recent browser with WebAssembly JSPI (Chrome/Edge 137+ recommended),

@@ -7,7 +7,9 @@ import "./style.css";
 const base = import.meta.env.BASE_URL;
 const initCommands = [
   "while [ ! -f /mnt/demo/bootstrap.sh ]; do sleep 1; done",
-  "sh /mnt/demo/bootstrap.sh",
+  // Explicit completion marker keeps the terminal unlocked even when package
+  // installation changes the shell prompt. This is the component's OSC protocol.
+  String.raw`sh /mnt/demo/bootstrap.sh; result=$?; printf '\033]777;unk;%s\007' "$result"`,
 ];
 
 function App() {
