@@ -51,6 +51,7 @@ for (const required of ['openjdk17-jre-headless-', 'curl-', 'gcompat-']) {
 }
 const releaseResponse = await fetch(
   "https://api.github.com/repos/sunwu51/swapper/releases/latest",
+  { headers: process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {} },
 );
 if (!releaseResponse.ok)
   throw new Error(`GitHub release lookup: ${releaseResponse.status}`);

@@ -39,6 +39,8 @@ jobs:
         working-directory: demo
       - run: npm run prepare-assets
         working-directory: demo
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - uses: actions/configure-pages@v5
         id: pages
       - run: npm run build
