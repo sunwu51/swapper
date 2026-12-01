@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { UnkernelLinux } from "unkernel-linux-react";
+import { prepareDemo } from "./download.js";
 import bootstrap from "./bootstrap.sh?raw";
 import "./style.css";
 
 const base = import.meta.env.BASE_URL;
 const initCommands = [
-  "while [ ! -f /mnt/demo/bootstrap.sh ]; do sleep 1; done",
+  "timeout 130 sh -c 'until test -f /mnt/demo/bootstrap.sh; do sleep 1; done'",
   "sh /mnt/demo/bootstrap.sh",
 ];
 
@@ -14,7 +15,12 @@ function App() {
   const vm = useRef(null);
   const boot = useRef(0);
   const [distroUrl, setDistroUrl] = useState(null);
-  const [loadingImage, setLoadingImage] = useState(false);
+  const assets = useRef(null);
+  const download = useRef(null);
+  const [downloading, setDownloading] = useState(false);
+  const [progress, setProgress] = useState(null);
+  const [mounted, setMounted] = useState(false);
+  const mib = (bytes) => (bytes / 1024 ** 2).toFixed(1);
   const started = Boolean(distroUrl);
   useEffect(() => () => { if (distroUrl) URL.revokeObjectURL(distroUrl); }, [distroUrl]);
   const [collapsed, setCollapsed] = useState(false);
@@ -40,58 +46,15 @@ function App() {
     if (boot.current === controller.bootId) return;
     boot.current = controller.bootId;
     setError("");
+    setMounted(false);
     try {
-      const get = async (path) => {
-        const revision = import.meta.env.VITE_DEMO_REVISION || 'local';
-        const response = await fetch(`${base}${path}?v=${encodeURIComponent(revision)}`, { cache: 'no-store' });
-        if (!response.ok)
-          throw new Error(`Asset ${path}: HTTP ${response.status}`);
-        return response;
-      };
-      const [jar, runtime] = await Promise.all([
-        get("demo.jar").then((r) => r.arrayBuffer()),
-        get("runtime.json").then((r) => r.json()),
-      ]);
-      const packages = {};
-      await Promise.all(
-        runtime.apkFiles.map(async (name) => {
-          packages[name] = new Uint8Array(
-            await (await get(`apk/${name}`)).arrayBuffer(),
-          );
-        }),
-      );
-      const files = {
-        "demo.jar": new Uint8Array(jar),
-        "bootstrap.sh": bootstrap,
-        apk: packages,
-      };
-      // Use the build's cached release only after checking that it is still latest.
-      // API/CORS/rate-limit failures fall back to a live guest-side download.
-      try {
-        const latest = await fetch(
-          "https://api.github.com/repos/sunwu51/swapper/releases/latest",
-          {
-            cache: "no-store",
-            signal: AbortSignal.timeout(10000),
-          },
-        );
-        if (
-          latest.ok &&
-          (await latest.json()).tag_name === runtime.swapperTag
-        ) {
-          files["swapper.jar"] = new Uint8Array(
-            await (await get("swapper.jar")).arrayBuffer(),
-          );
-        }
-      } catch {
-        /* bootstrap.sh downloads the latest release itself. */
-      }
-      await controller.kernel.mount("/mnt/demo", files, {
+      await controller.kernel.mount("/mnt/demo", { ...assets.current, "bootstrap.sh": bootstrap }, {
         readOnly: true,
         timeout: 120000,
       });
+      setMounted(true);
     } catch (e) {
-      setError(e.message);
+      setError(`Could not mount demo files: ${e.message}. Restart Alpine to retry.`);
     }
   }, []);
 
@@ -120,7 +83,10 @@ function App() {
             signal: AbortSignal.timeout(15000),
           });
           if (res.ok) {
-            if (!cancelled) setReady(true);
+            if (!cancelled) {
+              setReady(true);
+              setError("");
+            }
             return;
           }
         }
@@ -135,6 +101,30 @@ function App() {
       clearTimeout(timer);
     };
   }, [status]);
+
+  async function startDemo() {
+    if (!wisp.startsWith("wss://")) {
+      setError("Use a secure wss:// Wisp proxy URL");
+      return;
+    }
+    const request = new AbortController();
+    download.current = request;
+    setError("");
+    setProgress(null);
+    setDownloading(true);
+    try {
+      const { image, files } = await prepareDemo(request.signal, setProgress);
+      request.signal.throwIfAborted();
+      assets.current = files;
+      setDistroUrl(URL.createObjectURL(image));
+    } catch (e) {
+      if (!request.signal.aborted) setError(`${e.message}. Select Start playground to retry.`);
+    } finally {
+      request.abort();
+      download.current = null;
+      setDownloading(false);
+    }
+  }
 
   async function callExample() {
     setCalling(true);
@@ -165,13 +155,10 @@ function App() {
         </a>
         <div className="top-right">
           <span className={`status ${ready ? "live" : ""}`} role="status">
-            {ready
-              ? "Attached · ready"
-              : status === "running"
-                ? "Preparing Java & attaching…"
-                : status === "idle"
-                  ? "Ready to boot"
-                  : status}
+            {error ? "Setup needs attention" : ready ? "Attached · ready" :
+              downloading ? "Downloading assets…" : !started ? "Ready to boot" :
+                status === "running" ? (mounted ? "Installing Java & attaching…" : "Mounting demo files…") :
+                  "Booting Alpine…"}
           </span>
           <a
             href="https://github.com/sunwu51/swapper/tree/demo/browser-playground"
@@ -200,23 +187,25 @@ function App() {
           <span>1 GiB RAM · runs locally in this tab</span>
         </div>
       </section>
-      <section className="guide" aria-label="Try it">
-        <span className="step">
-          <b>01</b> Start the playground
-        </span>
-        <span className="step">
-          <b>02</b> Watch <code>demo.DemoApplication#greet</code>
-        </span>
-        <span className="step">
-          <b>03</b> Call the example, then change its return value
-        </span>
-      </section>
+      <details className="guide" open>
+        <summary>Try it: observe a Spring method with Watch</summary>
+        <p>After Swapper connects, open <strong>Watch</strong> and paste the signature below into <strong>Input the method signature</strong>. Leave the other fields as they are. Submit, then click <strong>Call /hello</strong> and check the log for the input and return value.</p>
+        <dl>
+          <dt>Signature</dt><dd><code>demo.DemoApplication#greet</code></dd>
+          <dt>Class</dt><dd><code>demo.DemoApplication</code></dd>
+          <dt>Method</dt><dd><code>greet</code></dd>
+          <dt>Parameter</dt><dd><code>java.lang.String name</code> · example: <code>Swapper</code></dd>
+          <dt>Returns</dt><dd><code>java.lang.String</code></dd>
+          <dt>Request</dt><dd><code>GET /hello?name=Swapper</code> → <code>hello(String name)</code> → <code>greet(String name)</code></dd>
+        </dl>
+        <p>To change the greeting, open <strong>Change Body</strong>, paste the same signature, set parameter types to <code>java.lang.String</code>, choose <strong>Javassist</strong>, and submit <code>{'{ return "Hot swapped, " + $1; }'}</code>. After the success log appears, call <code>/hello</code> again.</p>
+      </details>
       {error && (
         <div className="error" role="alert">
-          {error} · See the webshell for details.
+          {error}
         </div>
       )}
-      <main className={`workspace ${collapsed ? "collapsed" : ""}`}>
+      <main className="workspace">
         <section className="shell-pane" aria-label="Linux webshell">
           <div className="pane-bar">
             <div>
@@ -228,10 +217,22 @@ function App() {
               aria-controls="shell-content"
               onClick={() => setCollapsed(!collapsed)}
             >
-              {collapsed ? "Expand shell →" : "← Fold shell"}
+              {collapsed ? "Show shell ↓" : "Hide shell ↑"}
             </button>
           </div>
-          <div id="shell-content" className="shell-content" hidden={collapsed}>
+          {downloading && (
+            <div className="download">
+              <div className="download-label">
+                <label htmlFor="download-progress">
+                  {progress ? `${mib(progress.bytes)}${progress.total ? ` / ${mib(progress.total)}` : ""} MiB · ${progress.completed}/${progress.count} files` : "Checking which files to download…"}
+                </label>
+                <button onClick={() => download.current?.abort()}>Cancel download</button>
+              </div>
+              <progress id="download-progress" max={progress?.total ?? undefined}
+                value={progress?.total ? Math.min(progress.bytes, progress.total) : undefined} />
+            </div>
+          )}
+          <div id="shell-content" className={started ? "shell-content terminal" : "shell-content"} hidden={collapsed}>
             {!started ? (
               <div className="start-card">
                 <span className="terminal-icon">❯_</span>
@@ -251,31 +252,15 @@ function App() {
                 />
                 <button
                   className="primary"
-                  disabled={loadingImage}
-                  onClick={async () => {
-                    if (!wisp.startsWith("wss://")) {
-                      setError("Use a secure wss:// Wisp proxy URL");
-                      return;
-                    }
-                    setError("");
-                    setLoadingImage(true);
-                    try {
-                      const image = await fetch(`${base}distros/alpine.erofs`);
-                      if (!image.ok) throw new Error(`Alpine image: HTTP ${image.status}`);
-                      setDistroUrl(URL.createObjectURL(await image.blob()));
-                    } catch (e) {
-                      setError(e.message);
-                    } finally {
-                      setLoadingImage(false);
-                    }
-                  }}
+                  disabled={downloading}
+                  onClick={startDemo}
                 >
-                  {loadingImage ? "Downloading Alpine…" : "Start playground"} <span>↗</span>
+                  {downloading ? "Downloading assets…" : "Start playground"} <span>↗</span>
                 </button>
                 <small>
                   Use recent Chrome or Edge with WebAssembly JSPI.
                   <br />
-                  First startup downloads Java and may take several minutes.
+                  First startup downloads about 100 MiB and may take several minutes.
                   <br />
                   The public proxy carries guest network traffic.
                 </small>
@@ -300,9 +285,9 @@ function App() {
                 initStopOnError
                 onInitDone={(results) => {
                   if (results.some((r) => r.exitCode !== 0))
-                    setError(
-                      "Setup stopped or was skipped. Check the terminal and run: sh /mnt/demo/bootstrap.sh",
-                    );
+                    setError((previous) => previous || (mounted
+                      ? "Setup stopped. Check the terminal and run: sh /mnt/demo/bootstrap.sh"
+                      : "Setup stopped before the files were mounted. Restart Alpine to retry."));
                 }}
               />
             )}
@@ -351,7 +336,7 @@ function App() {
               <p>
                 {started
                   ? "Follow the setup in the webshell. This panel opens automatically once Swapper is attached and port 8000 is ready."
-                  : "Boot Linux on the left. Once attached, explore the same Swapper UI you use locally."}
+                  : "Start the playground above. Once attached, explore the same Swapper UI you use locally."}
               </p>
               <div className="pipeline">
                 <span>Alpine</span>

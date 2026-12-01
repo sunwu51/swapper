@@ -5,12 +5,12 @@ Preview branch: `demo/browser-playground`. This branch alone publishes to
 Swapper release workflow are unchanged. The first deployment may require allowing
 this branch in the repository's `github-pages` environment deployment rules.
 
-The left pane runs `unkernel-linux-react` with Alpine, a real ARM64 headless OpenJDK 17 (including attach and compiler modules),
-and a small Spring Boot application. CI prefetches signed Alpine APKs; the browser mounts them for fast offline installation.
+The top pane runs `unkernel-linux-react` with Alpine, a real ARM64 headless OpenJDK 17 (including attach and compiler modules),
+and a small Spring Boot application. CI prefetches signed Alpine APKs; the page shows downloaded bytes and file count before booting Alpine, then mounts the files for offline installation. A stalled download can be canceled and retried.
 Its startup script installs `gcompat` for
 Swapper's glibc-linked ARM64 native library, uses a cached `swapper.jar` only after checking GitHub that it is still the latest
-release (otherwise it downloads the latest release inside the guest), launches Spring on 8080, and attaches by PID. The right pane opens
-port 8000 after HTTP readiness. The webshell can be folded without stopping Linux.
+release (otherwise it downloads the latest release inside the guest), launches Spring on 8080, and attaches by PID. The lower pane opens
+port 8000 after HTTP readiness. The webshell can be folded without stopping Linux. The preview serves the embedded Swapper editor with Monaco’s light theme.
 The example's `/hello` endpoint is available using **Call /hello**, or map port
 8080 in **Ports & URLs**.
 

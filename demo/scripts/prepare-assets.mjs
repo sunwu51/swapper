@@ -1,12 +1,11 @@
 import { createRequire } from "node:module";
-import { mkdir, copyFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 const require = createRequire(import.meta.url);
 const publicDir = new URL("../public/", import.meta.url);
 await mkdir(new URL("distros/", publicDir), { recursive: true });
-await copyFile(
-  require.resolve("unkernel-linux-react/vm-sw.js"),
-  new URL("vm-sw.js", publicDir),
-);
+const worker = await readFile(require.resolve("unkernel-linux-react/vm-sw.js"), "utf8");
+const { lightSwapperWorker } = await import("./light-swapper-worker.mjs");
+await writeFile(new URL("vm-sw.js", publicDir), lightSwapperWorker(worker));
 const version = require("unkernel/package.json").version;
 for (const name of ["alpine.erofs", "distros.json"]) {
   const url = `https://github.com/pithings/unkernel/releases/download/v${version}/${name}`;
@@ -64,9 +63,13 @@ await writeFile(
   new URL("swapper.jar", publicDir),
   Buffer.from(await jarResponse.arrayBuffer()),
 );
+const paths = ["distros/alpine.erofs", "demo.jar", "swapper.jar", ...apkFiles.map((name) => `apk/${name}`)];
+const sizes = Object.fromEntries(await Promise.all(paths.map(async (path) => [
+  path, (await stat(new URL(path, publicDir))).size,
+])));
 await writeFile(
   new URL("runtime.json", publicDir),
-  JSON.stringify({ apkFiles, swapperTag: release.tag_name }),
+  JSON.stringify({ apkFiles, sizes, swapperTag: release.tag_name }),
 );
 console.log(
   `Prepared ${apkFiles.length} signed APKs and Swapper ${release.tag_name}`,
