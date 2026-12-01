@@ -19,7 +19,7 @@
 
 ## 浏览器在线体验
 
-[打开在线体验](https://sunwu51.github.io/swapper/) · 当前为 `demo/browser-playground` 分支预览。
+[打开在线体验](https://sunwu51.github.io/swapper/)。
 
 直接在浏览器中运行 Alpine Linux、Spring Boot 和 Swapper。左侧可折叠的终端展示启动和 attach 过程，右侧自动打开真实的 Swapper Web UI，无需本地安装 JDK。建议使用新版 Chrome 或 Edge，首次启动可能需要几分钟。
 

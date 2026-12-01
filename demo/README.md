@@ -1,9 +1,8 @@
 # Browser playground
 
-Preview branch: `demo/browser-playground`. This branch alone publishes to
-<https://sunwu51.github.io/swapper/> through `demo-pages.yml`; master and the
-Swapper release workflow are unchanged. The first deployment may require allowing
-this branch in the repository's `github-pages` environment deployment rules.
+The `master` branch publishes to <https://sunwu51.github.io/swapper/> through
+`demo-pages.yml`. Pages uses GitHub Actions, and the `github-pages` environment
+allows deployments from `master`.
 
 The top pane runs Alpine and ARM64 OpenJDK 17 in `unkernel-linux-react`.
 Alpine boots from a small image and keeps its writable disk in the browser.

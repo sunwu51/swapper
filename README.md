@@ -21,7 +21,7 @@ Based on the jvm instrumentation tech, ASM, javassist and JVMTI.
 
 ## Try it in your browser
 
-[Open the live playground](https://sunwu51.github.io/swapper/) · Preview from the `demo/browser-playground` branch.
+[Open the live playground](https://sunwu51.github.io/swapper/).
 
 Run Alpine Linux, Spring Boot and Swapper inside your browser. Follow the attach process in the collapsible webshell, then use the live Web UI alongside it. No local JDK installation required. Use recent Chrome or Edge; the first startup may take several minutes.
 

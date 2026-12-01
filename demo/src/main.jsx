@@ -218,7 +218,7 @@ function App() {
                   "Booting Alpine…"}
           </span>
           <a
-            href="https://github.com/sunwu51/swapper/tree/demo/browser-playground"
+            href="https://github.com/sunwu51/swapper/tree/master/demo"
             target="_blank"
             rel="noreferrer"
           >
