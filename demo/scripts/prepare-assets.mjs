@@ -37,13 +37,18 @@ execFileSync(
     "alpine:3.24",
     "sh",
     "-ec",
-    "apk update; apk fetch --recursive --arch aarch64 --output /packages openjdk17-jre-headless curl gcompat",
+    "apk --arch aarch64 --keys-dir /usr/share/apk/keys/aarch64 update; apk --keys-dir /usr/share/apk/keys/aarch64 fetch --recursive --arch aarch64 --output /packages openjdk17-jre-headless curl gcompat",
   ],
   { stdio: "inherit" },
 );
 const apkFiles = (await readdir(apkDir))
   .filter((name) => name.endsWith(".apk"))
   .sort();
+for (const required of ['openjdk17-jre-headless-', 'curl-', 'gcompat-']) {
+  if (!apkFiles.some(name => name.startsWith(required))) {
+    throw new Error(`APK fetch did not produce ${required}; refusing to publish an incomplete runtime`);
+  }
+}
 const releaseResponse = await fetch(
   "https://api.github.com/repos/sunwu51/swapper/releases/latest",
 );
