@@ -1,11 +1,12 @@
 import { createRequire } from "node:module";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, copyFile, stat, writeFile } from "node:fs/promises";
 const require = createRequire(import.meta.url);
 const publicDir = new URL("../public/", import.meta.url);
 await mkdir(new URL("distros/", publicDir), { recursive: true });
-const worker = await readFile(require.resolve("unkernel-linux-react/vm-sw.js"), "utf8");
-const { lightSwapperWorker } = await import("./light-swapper-worker.mjs");
-await writeFile(new URL("vm-sw.js", publicDir), lightSwapperWorker(worker));
+await copyFile(
+  require.resolve("unkernel-linux-react/vm-sw.js"),
+  new URL("vm-sw.js", publicDir),
+);
 const version = require("unkernel/package.json").version;
 for (const name of ["alpine.erofs", "distros.json"]) {
   const url = `https://github.com/pithings/unkernel/releases/download/v${version}/${name}`;

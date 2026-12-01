@@ -10,7 +10,7 @@ and a small Spring Boot application. CI prefetches signed Alpine APKs; the page 
 Its startup script installs `gcompat` for
 Swapper's glibc-linked ARM64 native library, uses a cached `swapper.jar` only after checking GitHub that it is still the latest
 release (otherwise it downloads the latest release inside the guest), launches Spring on 8080, and attaches by PID. The lower pane opens
-port 8000 after HTTP readiness. The webshell can be folded without stopping Linux. The preview serves the embedded Swapper editor with Monaco’s light theme.
+port 8000 after HTTP readiness. The webshell can be folded without stopping Linux.
 The example's `/hello` endpoint is available using **Call /hello**, or map port
 8080 in **Ports & URLs**.
 
