@@ -31,7 +31,7 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: demo/package-lock.json
-      - run: ./mvnw -B -f demo/spring/pom.xml package
+      - run: mvn -B -f demo/spring/pom.xml package
       - run: cp demo/spring/target/demo.jar demo/public/demo.jar
       - run: npm ci
         working-directory: demo
