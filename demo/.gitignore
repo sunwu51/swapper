@@ -3,3 +3,6 @@ dist/
 public/distros/
 public/vm-sw.js
 public/demo.jar
+public/apk/
+public/swapper.jar
+public/runtime.json

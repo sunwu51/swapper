@@ -1,17 +1,20 @@
 #!/bin/sh
 set -eu
-trap 'echo "[demo] Setup failed. Inspect the error above; retry with: sh /mnt/demo/bootstrap.sh"' EXIT
+trap 'echo "[demo] Setup failed. Inspect the error above; retry with: sh /mnt/demo/bootstrap.sh"; echo failed > /tmp/swapper-setup-error' EXIT
+rm -f /tmp/swapper-setup-error
 mkdir -p /opt/swapper-demo
 cd /opt/swapper-demo
 printf '\n[demo] Installing Alpine OpenJDK 17 and glibc compatibility…\n'
-# The small Alpine image enables main only; OpenJDK is in community.
-if ! grep -q '/community' /etc/apk/repositories; then
-  sed -n 's@/main$@/community@p' /etc/apk/repositories >> /etc/apk/repositories
+# Signed packages are prefetched by CI and mounted by the host browser.
+# Alpine's headless runtime includes jdk.attach and jdk.compiler.
+apk add --no-network /mnt/demo/apk/*.apk
+printf '\n[demo] Preparing latest Swapper release…\n'
+if [ -f /mnt/demo/swapper.jar ]; then
+  cp /mnt/demo/swapper.jar swapper.jar
+else
+  curl --fail --location --retry 3 --connect-timeout 30 --max-time 300 https://github.com/sunwu51/swapper/releases/latest/download/swapper.jar -o swapper.jar.tmp
+  mv swapper.jar.tmp swapper.jar
 fi
-apk add --no-cache openjdk17-jdk curl gcompat
-printf '\n[demo] Downloading the latest Swapper release…\n'
-curl --fail --location --retry 3 --connect-timeout 30 https://github.com/sunwu51/swapper/releases/latest/download/swapper.jar -o swapper.jar.tmp
-mv swapper.jar.tmp swapper.jar
 cp /mnt/demo/demo.jar demo.jar
 # Reuse a running example after a setup retry.
 if [ ! -f spring.pid ] || ! kill -0 "$(cat spring.pid)" 2>/dev/null; then

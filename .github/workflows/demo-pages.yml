@@ -3,7 +3,7 @@ name: Browser Demo Pages
 on:
   push:
     branches: [demo/browser-playground]
-    paths: ['demo/**', '.github/workflows/demo-pages.yml']
+    paths: ["demo/**", ".github/workflows/demo-pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -24,11 +24,11 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
           cache: maven
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: "22"
           cache: npm
           cache-dependency-path: demo/package-lock.json
       - run: ./mvnw -B -f demo/spring/pom.xml package

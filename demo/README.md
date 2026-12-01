@@ -5,10 +5,11 @@ Preview branch: `demo/browser-playground`. This branch alone publishes to
 Swapper release workflow are unchanged. The first deployment may require allowing
 this branch in the repository's `github-pages` environment deployment rules.
 
-The left pane runs `unkernel-linux-react` with Alpine, a real ARM64 OpenJDK 17,
-and a small Spring Boot application. Its startup script installs `gcompat` for
-Swapper's glibc-linked ARM64 native library, downloads the latest released
-`swapper.jar`, launches Spring on 8080, and attaches by PID. The right pane opens
+The left pane runs `unkernel-linux-react` with Alpine, a real ARM64 headless OpenJDK 17 (including attach and compiler modules),
+and a small Spring Boot application. CI prefetches signed Alpine APKs; the browser mounts them for fast offline installation.
+Its startup script installs `gcompat` for
+Swapper's glibc-linked ARM64 native library, uses a cached `swapper.jar` only after checking GitHub that it is still the latest
+release (otherwise it downloads the latest release inside the guest), launches Spring on 8080, and attaches by PID. The right pane opens
 port 8000 after HTTP readiness. The webshell can be folded without stopping Linux.
 The example's `/hello` endpoint is available using **Call /hello**, or map port
 8080 in **Ports & URLs**.
@@ -19,14 +20,14 @@ change without restarting Spring. Each reload starts a fresh, ephemeral VM.
 
 Requires a recent browser with WebAssembly JSPI (Chrome/Edge 137+ recommended),
 HTTPS or localhost, enough memory for a 1 GiB guest, and a working Wisp proxy.
-The proxy URL is configurable before startup. Guest downloads use Wisp; the kernel,
-Alpine root image, and precompiled Spring JAR are served by Pages. No backend JVM
+The proxy URL is configurable before startup. The kernel, signed APKs, Alpine root image, precompiled Spring JAR, and cached
+Swapper release are served by Pages. Guest-side fallback downloads use Wisp. No backend JVM
 or uploaded user data is needed. Keep the host tab open: mapped URLs work only in
 the browser running that VM. First startup may take several minutes.
 
 ## Local development
 
-From the repository root (JDK 17 and Node 22+):
+From the repository root (JDK 17, Node 22+, and a running Docker engine):
 
 ```sh
 ./mvnw -f demo/spring/pom.xml package
