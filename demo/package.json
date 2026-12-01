@@ -8,7 +8,7 @@
     "build": "vite build",
     "prepare-assets": "node scripts/prepare-assets.mjs",
     "postinstall": "node scripts/patch-unkernel.mjs",
-    "test": "node --test scripts/prompt-timer.test.mjs"
+    "test": "node --test scripts/*.test.mjs"
   },
   "dependencies": {
     "react": "18.3.1",

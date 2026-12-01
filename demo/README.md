@@ -5,20 +5,24 @@ Preview branch: `demo/browser-playground`. This branch alone publishes to
 Swapper release workflow are unchanged. The first deployment may require allowing
 this branch in the repository's `github-pages` environment deployment rules.
 
-The top pane runs `unkernel-linux-react` with Alpine, a real ARM64 headless OpenJDK 17 (including attach and compiler modules),
-and a small Spring Boot application. CI prefetches signed Alpine APKs; the page shows downloaded bytes and file count before booting Alpine, then mounts the files for offline installation. A stalled download can be canceled and retried.
-Its startup script installs `gcompat` for
-Swapper's glibc-linked ARM64 native library, uses a cached `swapper.jar` only after checking GitHub that it is still the latest
-release (otherwise it downloads the latest release inside the guest), launches Spring on 8080, and attaches by PID. The lower pane opens
-port 8000 after HTTP readiness. The webshell can be folded without stopping Linux.
+The top pane runs Alpine and ARM64 OpenJDK 17 in `unkernel-linux-react`.
+Alpine boots from a small image and keeps its writable disk in the browser.
+The page checks the guest before downloading packages and JARs, and shows
+progress for the assets it needs. CI prefetches signed Alpine APKs, including
+`gcompat` for Swapper's glibc-linked ARM64 library.
+If the GitHub release check is unavailable, the demo keeps the installed Swapper
+version, or uses the Pages copy on first boot.
+The script starts Spring on 8080 and attaches Swapper by PID. The lower pane
+opens port 8000 once HTTP is ready. Folding the webshell keeps Linux running.
 The example's `/hello` endpoint is available using **Call /hello**, or map port
 8080 in **Ports & URLs**.
 
 Try a Watch on class `demo.DemoApplication`, method `greet`, then call `/hello`.
 Use Change Body with parameter type `java.lang.String`, select the Javassist
 engine, and enter `{ return "Hot swapped, " + $1; }`. Wait for the success log,
-then call again to see the
-change without restarting Spring. Each reload starts a fresh, ephemeral VM.
+then call again to see the change without restarting Spring. When you start the
+playground after a reload, it starts new JVM processes using the saved
+installation. Use **Reset environment** to delete the local disk and start over.
 
 Requires a recent browser with WebAssembly JSPI (Chrome/Edge 137+ recommended),
 HTTPS or localhost, enough memory for a 1 GiB guest, and a working Wisp proxy.

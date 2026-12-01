@@ -2,7 +2,7 @@
   <modelVersion>4.0.0</modelVersion>
   <parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId><version>2.7.18</version><relativePath/></parent>
   <groupId>demo</groupId><artifactId>swapper-demo</artifactId><version>1.0.0</version>
-  <properties><java.version>17</java.version></properties>
+  <properties><java.version>17</java.version><project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp></properties>
   <dependencies><dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency></dependencies>
   <build><finalName>demo</finalName><plugins><plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins></build>
 </project>

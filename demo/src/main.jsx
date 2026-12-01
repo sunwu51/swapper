@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { UnkernelLinux } from "unkernel-linux-react";
-import { prepareDemo } from "./download.js";
+import { loadDistro, prepareDemo } from "./download.js";
+import probe from "./installed.sh?raw";
 import bootstrap from "./bootstrap.sh?raw";
 import "./style.css";
 
 const base = import.meta.env.BASE_URL;
+const instance = "swapper-browser-playground";
 const initCommands = [
-  "timeout 130 sh -c 'until test -f /mnt/demo/bootstrap.sh; do sleep 1; done'",
+  "timeout 900 sh -c 'until test -f /mnt/demo/bootstrap.sh; do sleep 1; done'",
   "sh /mnt/demo/bootstrap.sh",
 ];
 
@@ -15,7 +17,8 @@ function App() {
   const vm = useRef(null);
   const boot = useRef(0);
   const [distroUrl, setDistroUrl] = useState(null);
-  const assets = useRef(null);
+  const runtime = useRef(null);
+  const [resetting, setResetting] = useState(false);
   const download = useRef(null);
   const [downloading, setDownloading] = useState(false);
   const [progress, setProgress] = useState(null);
@@ -31,35 +34,58 @@ function App() {
   const [response, setResponse] = useState("");
   const [calling, setCalling] = useState(false);
   const [wisp, setWisp] = useState("wss://wisp.mercurywork.shop/");
-  const [instance] = useState(
-    () => `swapper-${crypto.randomUUID().slice(0, 8)}`,
-  );
   const mappedUrl = (port, path = "/") => vm.current?.vmUrl(port, path);
 
   const onStatus = useCallback(async (next) => {
     setStatus(next);
     if (next !== "running") {
+      download.current?.abort();
       setReady(false);
+      setMounted(false);
+      if (next === "error" || next === "unsupported")
+        setError(vm.current?.controller.getState().error || "Could not start Alpine.");
       return;
     }
     const controller = vm.current.controller;
     if (boot.current === controller.bootId) return;
     boot.current = controller.bootId;
+    const request = new AbortController();
+    download.current = request;
     setError("");
-    setMounted(false);
+    setProgress(null);
     try {
-      await controller.kernel.mount("/mnt/demo", { ...assets.current, "bootstrap.sh": bootstrap }, {
+      const result = await controller.exec("/bin/sh", ["-c", probe]);
+      if (result.exitCode !== 0) throw new Error("Could not check the saved environment");
+      const [java, javaVersion, demoVersion, swapperTag] = result.stdout.split("\n");
+      const files = await prepareDemo(
+        runtime.current,
+        { hasJava: java === "yes", javaVersion, demoVersion, swapperTag },
+        request.signal,
+        (value) => {
+          setProgress(value);
+          setDownloading(true);
+        },
+      );
+      request.signal.throwIfAborted();
+      setDownloading(false);
+      await controller.kernel.mount("/mnt/demo", { ...files, "bootstrap.sh": bootstrap }, {
         readOnly: true,
         timeout: 120000,
       });
-      setMounted(true);
+      if (!request.signal.aborted) setMounted(true);
     } catch (e) {
-      setError(`Could not mount demo files: ${e.message}. Restart Alpine to retry.`);
+      if (!request.signal.aborted) setError(`${e.message}. Restart Alpine to retry.`);
+    } finally {
+      request.abort();
+      if (download.current === request) {
+        download.current = null;
+        setDownloading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    if (status !== "running") return;
+    if (status !== "running" || !mounted) return;
     let cancelled = false;
     let timer;
     async function check() {
@@ -100,7 +126,7 @@ function App() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [status]);
+  }, [status, mounted]);
 
   async function startDemo() {
     if (!wisp.startsWith("wss://")) {
@@ -113,9 +139,9 @@ function App() {
     setProgress(null);
     setDownloading(true);
     try {
-      const { image, files } = await prepareDemo(request.signal, setProgress);
+      const { image, runtime: manifest } = await loadDistro(request.signal, setProgress);
       request.signal.throwIfAborted();
-      assets.current = files;
+      runtime.current = manifest;
       setDistroUrl(URL.createObjectURL(image));
     } catch (e) {
       if (!request.signal.aborted) setError(`${e.message}. Select Start playground to retry.`);
@@ -123,6 +149,36 @@ function App() {
       request.abort();
       download.current = null;
       setDownloading(false);
+    }
+  }
+
+  function cancelDownload() {
+    download.current?.abort();
+    if (started) {
+      setError("Download canceled. Restart Alpine to try again.");
+      void vm.current.stop();
+    }
+  }
+
+  async function resetDemo() {
+    if (!window.confirm("Delete this browser’s saved Alpine environment? The next start will download and install the demo again.")) return;
+    setResetting(true);
+    setError("");
+    try {
+      const controller = vm.current.controller;
+      await controller.stop();
+      await navigator.locks.request(`unkernel:instance:${instance}`, { ifAvailable: true }, async (lock) => {
+        if (!lock) throw new Error("Close the other playground tab before resetting.");
+        await controller.destroyInstance();
+      });
+      boot.current = 0;
+      setResponse("");
+      setDistroUrl(null);
+      setStatus("idle");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setResetting(false);
     }
   }
 
@@ -157,7 +213,8 @@ function App() {
           <span className={`status ${ready ? "live" : ""}`} role="status">
             {error ? "Setup needs attention" : ready ? "Attached · ready" :
               downloading ? "Downloading assets…" : !started ? "Ready to boot" :
-                status === "running" ? (mounted ? "Installing Java & attaching…" : "Mounting demo files…") :
+                status === "running" ? (mounted ? "Preparing Java & attaching…" : "Checking saved environment…") :
+                  status === "stopped" ? "Alpine stopped" :
                   "Booting Alpine…"}
           </span>
           <a
@@ -212,13 +269,20 @@ function App() {
               <span className="dot" /> <strong>Webshell</strong>
               <span className="muted"> / attach</span>
             </div>
-            <button
-              aria-expanded={!collapsed}
-              aria-controls="shell-content"
-              onClick={() => setCollapsed(!collapsed)}
-            >
-              {collapsed ? "Show shell ↓" : "Hide shell ↑"}
-            </button>
+            <div className="actions">
+              {started && (
+                <button onClick={resetDemo} disabled={resetting || downloading || status === "booting" || status === "stopping"}>
+                  {resetting ? "Resetting…" : "Reset environment"}
+                </button>
+              )}
+              <button
+                aria-expanded={!collapsed}
+                aria-controls="shell-content"
+                onClick={() => setCollapsed(!collapsed)}
+              >
+                {collapsed ? "Show shell ↓" : "Hide shell ↑"}
+              </button>
+            </div>
           </div>
           {downloading && (
             <div className="download">
@@ -226,7 +290,7 @@ function App() {
                 <label htmlFor="download-progress">
                   {progress ? `${mib(progress.bytes)}${progress.total ? ` / ${mib(progress.total)}` : ""} MiB · ${progress.completed}/${progress.count} files` : "Checking which files to download…"}
                 </label>
-                <button onClick={() => download.current?.abort()}>Cancel download</button>
+                <button onClick={cancelDownload}>Cancel download</button>
               </div>
               <progress id="download-progress" max={progress?.total ?? undefined}
                 value={progress?.total ? Math.min(progress.bytes, progress.total) : undefined} />
@@ -238,9 +302,7 @@ function App() {
                 <span className="terminal-icon">❯_</span>
                 <h2>Your own Linux playground</h2>
                 <p>
-                  Start a fresh Alpine VM. Setup installs Java, downloads the
-                  latest Swapper release and attaches it to the example
-                  application.
+                  Start Alpine and reuse the Java installation and JARs saved in this browser. Setup downloads only missing or updated files.
                 </p>
                 <label htmlFor="wisp">Network proxy (Wisp)</label>
                 <input
@@ -272,7 +334,7 @@ function App() {
                 distro="alpine"
                 memoryMiB={1024}
                 diskMiB={2048}
-                persist={false}
+                persist
                 user="root"
                 wisp={wisp}
                 swUrl={`${base}vm-sw.js`}
@@ -355,7 +417,7 @@ function App() {
         <span>
           Everything runs on your device. Keep this tab open for mapped ports.
         </span>
-        <span>Fresh session on reload · No server-side JVM</span>
+        <span>Disk saved in this browser · JVM restarts on reload</span>
       </footer>
     </div>
   );

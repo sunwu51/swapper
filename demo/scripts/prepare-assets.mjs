@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { mkdir, copyFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, copyFile, readFile, stat, writeFile } from "node:fs/promises";
 const require = createRequire(import.meta.url);
 const publicDir = new URL("../public/", import.meta.url);
 await mkdir(new URL("distros/", publicDir), { recursive: true });
@@ -68,9 +69,10 @@ const paths = ["distros/alpine.erofs", "demo.jar", "swapper.jar", ...apkFiles.ma
 const sizes = Object.fromEntries(await Promise.all(paths.map(async (path) => [
   path, (await stat(new URL(path, publicDir))).size,
 ])));
+const demoHash = createHash("sha256").update(await readFile(new URL("demo.jar", publicDir))).digest("hex");
 await writeFile(
   new URL("runtime.json", publicDir),
-  JSON.stringify({ apkFiles, sizes, swapperTag: release.tag_name }),
+  JSON.stringify({ apkFiles, sizes, demoHash, swapperTag: release.tag_name }),
 );
 console.log(
   `Prepared ${apkFiles.length} signed APKs and Swapper ${release.tag_name}`,
