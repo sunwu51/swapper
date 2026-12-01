@@ -42,8 +42,8 @@ npm run dev
 
 Open <http://127.0.0.1:5173/swapper/>. `npm run build` builds static assets. Override
 `DEMO_BASE_PATH` for a different deployment path; the service worker and distro
-URLs follow this path. Do not use a static host that strips HTTP Range support
-from the Alpine EROFS image.
+URLs follow this path. The browser downloads the small Alpine image as a Blob
+and serves range reads locally.
 
 Setup failures remain visible in the terminal. After fixing the cause, retry with
 `sh /mnt/demo/bootstrap.sh`. Spring output is saved in

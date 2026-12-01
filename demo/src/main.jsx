@@ -13,7 +13,10 @@ const initCommands = [
 function App() {
   const vm = useRef(null);
   const boot = useRef(0);
-  const [started, setStarted] = useState(false);
+  const [distroUrl, setDistroUrl] = useState(null);
+  const [loadingImage, setLoadingImage] = useState(false);
+  const started = Boolean(distroUrl);
+  useEffect(() => () => { if (distroUrl) URL.revokeObjectURL(distroUrl); }, [distroUrl]);
   const [collapsed, setCollapsed] = useState(false);
   const [status, setStatus] = useState("idle");
   const [error, setError] = useState("");
@@ -248,14 +251,26 @@ function App() {
                 />
                 <button
                   className="primary"
-                  onClick={() => {
-                    if (/^wss:\/\//.test(wisp)) {
-                      setError("");
-                      setStarted(true);
-                    } else setError("Use a secure wss:// Wisp proxy URL");
+                  disabled={loadingImage}
+                  onClick={async () => {
+                    if (!wisp.startsWith("wss://")) {
+                      setError("Use a secure wss:// Wisp proxy URL");
+                      return;
+                    }
+                    setError("");
+                    setLoadingImage(true);
+                    try {
+                      const image = await fetch(`${base}distros/alpine.erofs`);
+                      if (!image.ok) throw new Error(`Alpine image: HTTP ${image.status}`);
+                      setDistroUrl(URL.createObjectURL(await image.blob()));
+                    } catch (e) {
+                      setError(e.message);
+                    } finally {
+                      setLoadingImage(false);
+                    }
                   }}
                 >
-                  Start playground <span>↗</span>
+                  {loadingImage ? "Downloading Alpine…" : "Start playground"} <span>↗</span>
                 </button>
                 <small>
                   Use recent Chrome or Edge with WebAssembly JSPI.
@@ -276,7 +291,7 @@ function App() {
                 user="root"
                 wisp={wisp}
                 swUrl={`${base}vm-sw.js`}
-                distroBaseUrl={`${location.origin}${base}distros/`}
+                distroUrl={distroUrl}
                 panels={["terminal", "ports"]}
                 height="100%"
                 onStatusChange={onStatus}
