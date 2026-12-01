@@ -35,6 +35,8 @@ jobs:
       - run: cp demo/spring/target/demo.jar demo/public/demo.jar
       - run: npm ci
         working-directory: demo
+      - run: npm test
+        working-directory: demo
       - run: npm run prepare-assets
         working-directory: demo
       - uses: actions/configure-pages@v5
