@@ -53,3 +53,12 @@ browser, rather than inferred from a successful Vite build.
 
 This adds a documentation playground only. It does not change Swapper's Web UI,
 TUI, MCP protocol, or skill tool schema.
+
+## Component compatibility patch
+
+`npm ci` applies `scripts/patch-unkernel.mjs` to the pinned
+`unkernel-linux-react@0.1.0`: completed prompt waits must cancel their timeout.
+Otherwise an old timer drops a later long-running initialization waiter and the
+terminal stays locked after successful attach. The patch is idempotent and fails
+if the expected upstream code changes. Remove it after upgrading to an upstream
+version containing this fix.
