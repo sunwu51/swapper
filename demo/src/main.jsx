@@ -39,7 +39,8 @@ function App() {
     setError("");
     try {
       const get = async (path) => {
-        const response = await fetch(`${base}${path}`);
+        const revision = import.meta.env.VITE_DEMO_REVISION || 'local';
+        const response = await fetch(`${base}${path}?v=${encodeURIComponent(revision)}`, { cache: 'no-store' });
         if (!response.ok)
           throw new Error(`Asset ${path}: HTTP ${response.status}`);
         return response;

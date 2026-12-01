@@ -45,6 +45,7 @@ jobs:
         working-directory: demo
         env:
           DEMO_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
+          VITE_DEMO_REVISION: ${{ github.sha }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: demo/dist
