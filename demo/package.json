@@ -1,0 +1,19 @@
+{
+  "name": "swapper-browser-demo",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "prepare-assets": "node scripts/prepare-assets.mjs"
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "unkernel-linux-react": "0.1.0"
+  },
+  "devDependencies": {
+    "vite": "^6.4.6"
+  }
+}

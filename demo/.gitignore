@@ -1,0 +1,5 @@
+node_modules/
+dist/
+public/distros/
+public/vm-sw.js
+public/demo.jar
