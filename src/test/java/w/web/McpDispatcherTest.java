@@ -16,6 +16,20 @@ public class McpDispatcherTest {
     private final McpDispatcher dispatcher = new McpDispatcher();
 
     @Test
+    void rejectsRemovedWatchArgumentsBeforeInstallation() throws Exception {
+        for (String tool : new String[]{"watch", "outer_watch"}) {
+            for (String key : new String[]{"ognl", "variables"}) {
+                String request = "{\"jsonrpc\":\"2.0\",\"id\":\"legacy\",\"method\":\"tools/call\","
+                        + "\"params\":{\"name\":\"" + tool + "\",\"arguments\":{\"" + key + "\":\"\"}}}";
+                JSONObject response = JSON.parseObject(globalJson(new McpDispatcher().dispatch(request)));
+                JSONObject result = response.getJSONObject("result");
+                Assertions.assertTrue(result.getBoolean("isError"));
+                Assertions.assertTrue(result.toString().contains("Use groovy"));
+            }
+        }
+    }
+
+    @Test
     public void initializeShouldReturnToolsCapability() throws Exception {
         JSONObject response = JSON.parseObject(globalJson(dispatcher.dispatch("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}")));
 
@@ -39,29 +53,18 @@ public class McpDispatcherTest {
             JSONObject props = findTool(tools, name).getJSONObject("inputSchema").getJSONObject("properties");
             Assertions.assertEquals("string", props.getJSONObject("groovy").getString("type"));
             Assertions.assertEquals("boolean", props.getJSONObject("scriptOnly").getString("type"));
+            Assertions.assertFalse(props.containsKey("ognl"));
+            Assertions.assertFalse(props.containsKey("variables"));
+            Assertions.assertFalse(findTool(tools, name).getString("description").contains("ognl"));
             String description = props.getJSONObject("groovy").getString("description");
             Assertions.assertTrue(description.contains("ctx") && description.contains("mdc"));
             Assertions.assertEquals("outer_watch".equals(name), description.contains("locals"));
         }
         JSONObject watch = findTool(tools, "watch");
         Assertions.assertNotNull(watch);
-        Assertions.assertTrue(watch.getString("description").contains("ognl"));
-        Assertions.assertTrue(watch.getJSONObject("inputSchema")
-                .getJSONObject("properties")
-                .getJSONObject("ognl")
-                .getString("description")
-                .contains("root bound to the current this object"));
-        Assertions.assertTrue(watch.getJSONObject("inputSchema")
-                .getJSONObject("properties")
-                .getJSONObject("ognl")
-                .getString("description")
-                .contains("#req"));
         Assertions.assertNotNull(watch.getJSONObject("inputSchema")
                 .getJSONObject("properties")
                 .getJSONObject("depthForJson"));
-        Assertions.assertNotNull(watch.getJSONObject("inputSchema")
-                .getJSONObject("properties")
-                .getJSONObject("variables"));
         Assertions.assertNotNull(watch.getJSONObject("inputSchema")
                 .getJSONObject("properties")
                 .getJSONObject("classLoaderHash"));
@@ -73,11 +76,6 @@ public class McpDispatcherTest {
         JSONObject decompile = findTool(tools, "decompile");
         Assertions.assertTrue(decompile.getString("description").contains("line mapping"));
         Assertions.assertTrue(decompile.getString("description").contains("outer_watch"));
-        Assertions.assertTrue(watch.getJSONObject("inputSchema")
-                .getJSONObject("properties")
-                .getJSONObject("ognl")
-                .getString("description")
-                .contains("@w.util.SpringUtils@getSpringBootApplicationContext().getBean(\"userController\").getUserById(1)"));
 
         JSONObject readLogs = findTool(tools, "read_logs");
         Assertions.assertNotNull(readLogs);
@@ -89,36 +87,17 @@ public class McpDispatcherTest {
         Assertions.assertNotNull(outerWatch);
         Assertions.assertTrue(outerWatch.getString("description").contains("*#methodName"));
         Assertions.assertTrue(outerWatch.getString("description").contains("data.inspectedCalls"));
-        Assertions.assertTrue(outerWatch.getString("description").contains("ognl"));
         Assertions.assertTrue(outerWatch.getJSONObject("inputSchema")
                 .getJSONObject("properties")
                 .getJSONObject("innerSignature")
                 .getString("description")
                 .contains("*#methodName"));
-        Assertions.assertTrue(outerWatch.getJSONObject("inputSchema")
-                .getJSONObject("properties")
-                .getJSONObject("ognl")
-                .getString("description")
-                .contains("root bound to the current this object"));
-        Assertions.assertTrue(outerWatch.getJSONObject("inputSchema")
-                .getJSONObject("properties")
-                .getJSONObject("ognl")
-                .getString("description")
-                .contains("#req"));
         Assertions.assertNotNull(outerWatch.getJSONObject("inputSchema")
                 .getJSONObject("properties")
                 .getJSONObject("depthForJson"));
         Assertions.assertNotNull(outerWatch.getJSONObject("inputSchema")
                 .getJSONObject("properties")
                 .getJSONObject("printLvt"));
-        Assertions.assertNotNull(outerWatch.getJSONObject("inputSchema")
-                .getJSONObject("properties")
-                .getJSONObject("variables"));
-        Assertions.assertTrue(outerWatch.getJSONObject("inputSchema")
-                .getJSONObject("properties")
-                .getJSONObject("ognl")
-                .getString("description")
-                .contains("@w.util.SpringUtils@getSpringBootApplicationContext().getBean(\"userController\").getUserById(1)"));
 
         JSONObject changeResult = findTool(tools, "change_result");
         Assertions.assertNotNull(changeResult);

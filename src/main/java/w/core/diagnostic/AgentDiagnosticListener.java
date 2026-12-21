@@ -55,7 +55,6 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         watchConfigs.remove(id);
         outerConfigs.remove(id);
         traceConfigs.remove(id);
-        Tool.unregisterOgnlVariables(id);
     }
 
     public boolean contains(String id) {
@@ -107,11 +106,6 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
                     .append(", throw:").append(format(throwable, config.getPrintFormat(), config.getDepthForJson()))
                     .append(", mdc:")
                     .append(Tool.getMdcContextMapString(config.getPrintFormat(), config.getDepthForJson()));
-            if (!isBlank(config.getOgnl())) {
-                message.append(", ognl:").append(Tool.getOgnlString(
-                        target, config.getOgnl(), config.getPrintFormat(), args, result, throwable,
-                        config.getDepthForJson(), config.getVariables()));
-            }
             Global.info(message.append(extra));
         } finally {
             RequestUtils.clearRequestCtx();
@@ -187,11 +181,6 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
                             ? null : format(throwable, config.getPrintFormat(), config.getDepthForJson()))
                     .append(", mdc: ")
                     .append(Tool.getMdcContextMapString(config.getPrintFormat(), config.getDepthForJson()));
-            if (!isBlank(config.getOgnl())) {
-                message.append(", ognl:").append(Tool.getOgnlString(
-                        target, config.getOgnl(), config.getPrintFormat(), args, result, throwable,
-                        config.getDepthForJson(), config.getVariables()));
-            }
             Global.info(message.append(extra));
         } finally {
             RequestUtils.clearRequestCtx();
@@ -303,10 +292,6 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
 
     private String formatError(Throwable e) {
         return "render error: " + e.getClass().getSimpleName() + ": " + e.getMessage();
-    }
-
-    private boolean isBlank(String value) {
-        return value == null || value.trim().isEmpty();
     }
 
     private static final class Token {

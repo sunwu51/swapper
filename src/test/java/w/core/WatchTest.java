@@ -13,8 +13,6 @@ import w.web.message.WatchMessage;
 
 import java.lang.instrument.Instrumentation;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 /**
  * @author Frank
@@ -125,14 +123,10 @@ public class WatchTest {
     }
 
     @Test
-    public void watchShouldExposeDefaultAndCustomOgnlVariables() {
+    public void watchShouldExposeGroovyArgumentsAndResult() {
         WatchMessage msg = new WatchMessage();
         msg.setSignature("w.core.WatchTarget#doubleMethodWithParams");
-        Map<String, String> variables = new LinkedHashMap<>();
-        variables.put("firstArg", "@w.Global@stash(\"watch-first\", #req[0][0])");
-        variables.put("returnValue", "@w.Global@stash(\"watch-res\", #res)");
-        msg.setVariables(variables);
-        msg.setOgnl("#returnValue");
+        msg.setGroovy("w.Global.stash('watch-first', args[0][0]); return w.Global.stash('watch-res', result)");
 
         Assertions.assertTrue(swapper.swap(msg).isSuccess());
         target.doubleMethodWithParams(0.25);
@@ -142,10 +136,10 @@ public class WatchTest {
     }
 
     @Test
-    public void watchShouldExposeExceptionOgnlVariable() {
+    public void watchShouldExposeGroovyException() {
         WatchMessage msg = new WatchMessage();
         msg.setSignature("w.core.WatchTarget#readFile");
-        msg.setOgnl("@w.Global@stash(\"watch-exp\", #exp.getClass().getName())");
+        msg.setGroovy("w.Global.stash(\"watch-exp\", error.getClass().getName())");
 
         Assertions.assertTrue(swapper.swap(msg).isSuccess());
         try {
@@ -165,7 +159,7 @@ public class WatchTest {
         WatchMessage msg = new WatchMessage();
         msg.setId(logId);
         msg.setSignature("w.core.WatchTarget#mutateArgument");
-        msg.setOgnl("@w.Global@stash(\"watch-exit-arg\", #req[0].name)");
+        msg.setGroovy("w.Global.stash(\"watch-exit-arg\", args[0].name)");
 
         Assertions.assertTrue(swapper.swap(msg).isSuccess());
         Assertions.assertEquals("after-watch", target.mutateArgument(input, "after-watch"));

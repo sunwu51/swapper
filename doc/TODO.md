@@ -13,7 +13,9 @@
 
 ## 1. 运行时 Groovy
 
-先在 Watch 和 OuterWatch 的退出回调中支持 Groovy。保留原有默认输出、OGNL 和 Custom OGNL variables，主动执行 Groovy 的交互变量也继续保留。
+先在 Watch 和 OuterWatch 的退出回调中支持 Groovy。保留默认输出和主动执行 Groovy 的交互变量。
+
+**不兼容变更**：Watch 和 OuterWatch 已移除 `ognl`、`variables`。旧请求会返回迁移提示。请改用 `groovy`，用 `target`、`args`、`result`、`error` 分别替换 `#root`、`#req`、`#res`、`#exp`，自定义变量改用 `def` 声明。
 
 ### 第一阶段：先验证执行模型
 
@@ -36,7 +38,7 @@ return [orderId: args[0].id, costMs: cost, error: error?.message]
 - [x] 支持仅输出脚本结果、追加到原日志和 `skip()` 跳过本次输出。区分返回 `null` 和跳过，跳过输出仍消耗一次任务次数。
 - [x] 仅输出脚本结果时避免默认参数快照及结果序列化。验证脚本抛错不会替换原返回值或原异常。提示脚本仍可能阻塞业务线程或修改传入对象。
 
-请求字段为 `groovy` 和 `scriptOnly`。默认追加脚本结果，`scriptOnly: true` 仅输出脚本结果。Groovy 和 OGNL 互斥。脚本在业务线程同步运行，避免阻塞或修改业务对象。详细示例见 [Swapper Skill](../skills/swapper/SKILL.md#use-groovy-with-watch)。
+请求字段为 `groovy` 和 `scriptOnly`。默认追加脚本结果，`scriptOnly: true` 仅输出脚本结果。脚本在业务线程同步运行，避免阻塞或修改业务对象。详细示例见 [Swapper Skill](../skills/swapper/SKILL.md#use-groovy-with-watch)。
 
 ### 后续：ChangeBody / ChangeResult
 

@@ -2,8 +2,6 @@ package w.web.message;
 
 import lombok.Data;
 
-import java.util.Map;
-
 /**
  * Watch method message
  * @author Frank
@@ -26,11 +24,7 @@ public class WatchMessage extends ClassTargetMessage implements RequestMessage {
 
     int minCost;
 
-    String ognl;
-
     String groovy;
 
     boolean scriptOnly;
-
-    Map<String, String> variables;
 }

@@ -14,7 +14,6 @@ import w.core.diagnostic.WatchConfig;
 import w.core.diagnostic.DiagnosticRuntime;
 import w.web.message.WatchMessage;
 
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.objectweb.asm.Opcodes.ASM9;
@@ -29,9 +28,7 @@ public class WatchTransformer extends BaseClassTransformer {
     String method;
     int printFormat;
     int minCost;
-    String ognl;
     int depthForJson;
-    Map<String, String> variables;
 
     public WatchTransformer(WatchMessage watchMessage) {
         String signature = watchMessage.getSignature();
@@ -45,16 +42,14 @@ public class WatchTransformer extends BaseClassTransformer {
         this.traceId = watchMessage.getId();
         this.printFormat = watchMessage.getPrintFormat();
         this.minCost = watchMessage.getMinCost();
-        this.ognl = watchMessage.getOgnl();
         this.depthForJson = watchMessage.getDepthForJson() <= 0 ? 3 : watchMessage.getDepthForJson();
-        this.variables = watchMessage.getVariables();
     }
 
     public WatchConfig config() throws Exception {
         String shortSignature = className.substring(className.lastIndexOf('.') + 1) + "#" + method;
         return new WatchConfig(uuid.toString(), traceId, shortSignature, printFormat,
-                minCost, ognl, depthForJson, variables,
-                WatchScript.compile(message.getGroovy(), message.isScriptOnly(), ognl, getTargetClassLoader()));
+                minCost, depthForJson,
+                WatchScript.compile(message.getGroovy(), message.isScriptOnly(), getTargetClassLoader()));
     }
 
     @Override

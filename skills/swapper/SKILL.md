@@ -40,8 +40,8 @@ The `.cmd` wrapper delegates JSON handling to the PowerShell included with suppo
 | Option | JSON parameters | Purpose |
 | --- | --- | --- |
 | `--tools` | `{}` | Show server-provided tool schemas. |
-| `--watch` | `{"signature":"pkg.Class#method","logId":"id","printFormat":2}` | Log method arguments, return value, exception, and duration on invocation. Optional: `classLoaderHash`, `minCost`, `depthForJson`, `ognl`, `variables`, `groovy`, `scriptOnly`. |
-| `--outer-watch` | `{"signature":"pkg.Outer#method","innerSignature":"pkg.Inner#method","logId":"id"}` | Observe an inner call made from an outer method. Use `"*#method"` for an unknown/lambda inner owner. The synchronous result's `data.inspectedCalls` identifies matched source lines and outer/inner signatures; each entry also has an `outerDisplay` that maps synthetic `lambda$` methods back to their source method (e.g. `pkg.Outer#method[lambda$5]`). The call fails with "nothing was instrumented" when no call site matches. Optional: `classLoaderHash`, `includeNested`, `printLvt`, `printFormat`, `ognl`, `variables`, `groovy`, `scriptOnly`. `includeNested` defaults to true and recursively scans nested lambdas and lambdas inside anonymous inner classes. |
+| `--watch` | `{"signature":"pkg.Class#method","logId":"id","printFormat":2}` | Log method arguments, return value, exception, and duration on invocation. Optional: `classLoaderHash`, `minCost`, `depthForJson`, `groovy`, `scriptOnly`. |
+| `--outer-watch` | `{"signature":"pkg.Outer#method","innerSignature":"pkg.Inner#method","logId":"id"}` | Observe an inner call made from an outer method. Use `"*#method"` for an unknown/lambda inner owner. The synchronous result's `data.inspectedCalls` identifies matched source lines and outer/inner signatures; each entry also has an `outerDisplay` that maps synthetic `lambda$` methods back to their source method (e.g. `pkg.Outer#method[lambda$5]`). The call fails with "nothing was instrumented" when no call site matches. Optional: `classLoaderHash`, `includeNested`, `printLvt`, `printFormat`, `groovy`, `scriptOnly`. `includeNested` defaults to true and recursively scans nested lambdas and lambdas inside anonymous inner classes. |
 | `--trace` | `{"signature":"pkg.Class#method","logId":"id"}` | Log the synchronous method-call path. Optional: `classLoaderHash`, `minCost`, `ignoreZero`, `includeNested`. |
 | `--logs` | `{"logId":"id","timeoutMs":5000,"maxLines":100}` | Read logs for one diagnostic correlation ID. Optional: `since`; `timeoutMs` is at most 30000. |
 | `--decompile` | `{"className":"pkg.Class","logId":"id"}` | Decompile a loaded class. The synchronous result includes source, line mapping, and `INVOKE*` call sites whose `outerSignature`/`innerSignature` can be passed to outer-watch; output is also available through `--logs`. Optional: `classLoaderHash`. |
@@ -88,7 +88,7 @@ selected application ClassLoader cannot load the agent jar directly.
 
 ## Use Groovy with watch
 
-Use `groovy` instead of `ognl` for multi-step diagnostics. The agent compiles the
+Use `groovy` for custom diagnostics. The agent compiles the
 script at installation against the selected target loader. Each qualifying exit
 runs synchronously on the application thread with a fresh script and binding.
 There is no interactive eval state or shell prefix. Static fields and live
@@ -118,51 +118,6 @@ Both modes print String and GString verbatim, even with JSON selected. Other
 values follow `printFormat` and `depthForJson`. Returning null logs null.
 Returning `skip()` suppresses the hit log but still consumes one hit. Watch
 callbacks triggered by a running script on the same thread are suppressed.
-
-## Use OGNL with watch
-
-Use the optional `ognl` expression to inspect additional state when a watched
-call completes. The expression runs in the target thread and has these values:
-
-- `#root`: the current target method's `this` object, or `null` for a static
-  method. Access a property as `#root.orderId` or simply `orderId`.
-- `#req`: the method arguments as `Object[]`; use `#req[0]` for the first
-  argument.
-- `#res`: the returned value, or `null` when the method throws or returns
-  `void`.
-- `#exp`: the thrown `Throwable`, or `null` after a normal return.
-
-`variables` is an optional JSON object whose keys define custom OGNL variables
-and whose string values are OGNL expressions. The expressions are evaluated
-in entry order before `ognl`, with `#root`, `#req`, `#res`, and `#exp`
-available. Each completed entry is available to later entries and to the main
-expression as `#key`. Keep dependent entries in the required order.
-
-```sh
-skills/swapper/scripts/swapper.sh --watch '{
-  "signature":"com.example.OrderService#placeOrder",
-  "logId":"order-watch-ognl-001",
-  "variables":{
-    "order":"#req[0]",
-    "orderId":"#order.id",
-    "failed":"#exp != null"
-  },
-  "ognl":"#{\"service\": #root.getClass().getName(), \"orderId\": #orderId, \"result\": #res, \"failed\": #failed}",
-  "printFormat":2,
-  "depthForJson":3
-}'
-```
-
-The final `ognl` value is appended to the runtime log. `printFormat: 1` uses
-`String.valueOf`; `printFormat: 2` serializes it as JSON and applies
-`depthForJson`. A custom-variable failure becomes an `ognl variable error: ...`
-string for that variable; a main-expression failure is logged as
-`ognl error: ...` without changing the target method's result or exception.
-
-For `--outer-watch`, `#req`, `#res`, and `#exp` describe the matched inner
-method call, while `#root` is the `this` object of the method containing that
-call. OGNL can invoke methods and mutate live state, so use read-only
-expressions unless the user explicitly confirms the intended side effect.
 
 ## Asynchronous watch workflow
 

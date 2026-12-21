@@ -20,15 +20,12 @@ public final class WatchScript {
     private final boolean scriptOnly;
     private final Method mdcReader;
 
-    public static WatchScript compile(String source, boolean scriptOnly, String ognl, ClassLoader target) throws Exception {
+    public static WatchScript compile(String source, boolean scriptOnly, ClassLoader target) throws Exception {
         if (source == null || source.trim().isEmpty()) {
             if (scriptOnly) {
                 throw new IllegalArgumentException("scriptOnly requires groovy");
             }
             return null;
-        }
-        if (ognl != null && !ognl.trim().isEmpty()) {
-            throw new IllegalArgumentException("Choose either groovy or ognl");
         }
         ClassLoader loader = new GroovyBundle.WGroovyClassLoader(GroovyBundle.groovyLibraryClassLoader(), target, true);
         Thread thread = Thread.currentThread();

@@ -72,11 +72,9 @@ public class OuterWatchTransformer extends BaseClassTransformer {
 
     boolean printLvt;
 
-    String ognl;
 
     int depthForJson;
 
-    Map<String, String> variables;
 
     private final Map<String, Set<String>> targetMethods = new LinkedHashMap<>();
 
@@ -93,9 +91,7 @@ public class OuterWatchTransformer extends BaseClassTransformer {
         this.traceId = watchMessage.getId();
         this.includeNested = watchMessage.isIncludeNested();
         this.printLvt = watchMessage.isPrintLvt();
-        this.ognl = watchMessage.getOgnl();
         this.depthForJson = watchMessage.getDepthForJson() <= 0 ? 3 : watchMessage.getDepthForJson();
-        this.variables = watchMessage.getVariables();
         addTargetMethod(this.className, this.method);
     }
 
@@ -103,8 +99,8 @@ public class OuterWatchTransformer extends BaseClassTransformer {
         String shortSignature = innerClassName.substring(innerClassName.lastIndexOf('.') + 1)
                 + "#" + innerMethod;
         return new OuterWatchConfig(uuid.toString(), traceId, shortSignature, printFormat,
-                ognl, depthForJson, printLvt, variables,
-                WatchScript.compile(message.getGroovy(), message.isScriptOnly(), ognl, getTargetClassLoader()));
+                depthForJson, printLvt,
+                WatchScript.compile(message.getGroovy(), message.isScriptOnly(), getTargetClassLoader()));
     }
 
     @Override

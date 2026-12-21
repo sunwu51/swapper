@@ -270,24 +270,6 @@ class WatchClassLoaderIntegrationTest {
     }
 
     @Test
-    void originalThrowableIdentitySurvivesListenerAndOgnlFailures() throws Exception {
-        byte[] bytes = TestLoaders.classBytes("w/core/LoaderWatchTarget.class");
-        Class<?> targetClass = new TestLoaders.NullParentLoader(bytes).loadClass("w.core.LoaderWatchTarget");
-        Object target = targetClass.newInstance();
-        WatchMessage message = message("loader-throw-" + System.nanoTime());
-        message.setSignature("w.core.LoaderWatchTarget#fail");
-        message.setClassLoaderHash(ClassTargetResolver.identityHash(targetClass.getClassLoader()));
-        message.setOgnl("missing.property.call()");
-
-        Assertions.assertTrue(Swapper.getInstance().swap(message).isSuccess());
-        Method fail = targetClass.getMethod("fail", String.class);
-        InvocationTargetException invocation = Assertions.assertThrows(
-                InvocationTargetException.class, () -> fail.invoke(target, "original"));
-        Assertions.assertEquals(IllegalStateException.class, invocation.getCause().getClass());
-        Assertions.assertEquals("original", invocation.getCause().getMessage());
-    }
-
-    @Test
     void jsonFailureAndNestedCallsPreserveResultAndClearTraceContext() throws Exception {
         byte[] bytes = TestLoaders.classBytes("w/core/LoaderWatchTarget.class");
         Class<?> targetClass = new TestLoaders.NullParentLoader(bytes).loadClass("w.core.LoaderWatchTarget");
@@ -317,9 +299,8 @@ class WatchClassLoaderIntegrationTest {
         Object target = targetClass.newInstance();
         WatchMessage message = message("loader-reset-" + System.nanoTime());
         message.setSignature("w.core.LoaderWatchTarget#waitOn");
+        message.setGroovy("return args[0].getCount()");
         message.setClassLoaderHash(ClassTargetResolver.identityHash(targetClass.getClassLoader()));
-        message.setVariables(java.util.Collections.singletonMap("captured", "#req[0].getCount()"));
-        message.setOgnl("#captured");
         SwapResult installed = Swapper.getInstance().swap(message);
         Assertions.assertTrue(installed.isSuccess());
         UUID transformerId = installed.getTransformerId();
