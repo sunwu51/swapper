@@ -70,7 +70,7 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         if (config == null || Boolean.TRUE.equals(runningScript.get())) {
             return null;
         }
-        String argsSnapshot = config.getScript() != null && config.getScript().isOnly()
+        String argsSnapshot = config.getScript() != null && config.getScript().isScriptOnly()
                 ? null : formatArgs(args, config.getPrintFormat(), config.getDepthForJson());
         RequestUtils.fillCurThread(config.getTraceId());
         return new Token(config, argsSnapshot);
@@ -96,7 +96,7 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
             if (extra == null) {
                 return;
             }
-            if (script != null && script.isOnly()) {
+            if (script != null && script.isScriptOnly()) {
                 Global.info(extra);
                 return;
             }
@@ -144,7 +144,7 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         if (config == null || Boolean.TRUE.equals(runningScript.get())) {
             return null;
         }
-        String argsSnapshot = config.getScript() != null && config.getScript().isOnly()
+        String argsSnapshot = config.getScript() != null && config.getScript().isScriptOnly()
                 ? null : formatArgs(args, config.getPrintFormat(), config.getDepthForJson());
         String localsSnapshot = config.isPrintLvt()
                 ? formatLocals(localNames, localValues, config.getPrintFormat(), config.getDepthForJson())
@@ -170,7 +170,7 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
             if (extra == null) {
                 return;
             }
-            if (script != null && script.isOnly()) {
+            if (script != null && script.isScriptOnly()) {
                 Global.info(extra);
                 return;
             }
@@ -266,9 +266,9 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
             if (value == WatchScript.skip()) {
                 return null;
             }
-            return (script.isOnly() ? "" : ", ") + "groovy:" + format(value, format, depth);
+            return (script.isScriptOnly() ? "" : ", ") + "groovy:" + format(value, format, depth);
         } catch (Throwable failure) {
-            return (script.isOnly() ? "" : ", ") + "groovy error: " + failure;
+            return (script.isScriptOnly() ? "" : ", ") + "groovy error: " + failure;
         } finally {
             runningScript.remove();
         }

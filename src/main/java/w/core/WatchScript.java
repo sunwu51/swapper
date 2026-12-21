@@ -13,11 +13,11 @@ public final class WatchScript {
     private final Constructor<?> script;
     private final Constructor<?> closure;
     private final Method run;
-    private final boolean only;
+    private final boolean scriptOnly;
 
-    public static WatchScript compile(String source, boolean only, String ognl, ClassLoader target) throws Exception {
+    public static WatchScript compile(String source, boolean scriptOnly, String ognl, ClassLoader target) throws Exception {
         if (source == null || source.trim().isEmpty()) {
-            if (only) {
+            if (scriptOnly) {
                 throw new IllegalArgumentException("scriptOnly requires groovy");
             }
             return null;
@@ -30,7 +30,7 @@ public final class WatchScript {
         ClassLoader original = thread.getContextClassLoader();
         try {
             thread.setContextClassLoader(loader);
-            return new WatchScript(source, only, loader);
+            return new WatchScript(source, scriptOnly, loader);
         } catch (InvocationTargetException e) {
             throw new IllegalArgumentException("Groovy compilation failed: " + e.getCause(), e.getCause());
         } finally {
@@ -39,8 +39,8 @@ public final class WatchScript {
     }
 
     // The packaged agent keeps Groovy inside W-INF/lib, invisible to the agent loader.
-    private WatchScript(String source, boolean only, ClassLoader loader) throws Exception {
-        this.only = only;
+    private WatchScript(String source, boolean scriptOnly, ClassLoader loader) throws Exception {
+        this.scriptOnly = scriptOnly;
         Class<?> compiler = loader.loadClass("groovy.lang.GroovyClassLoader");
         Object instance = compiler.getConstructor(ClassLoader.class).newInstance(loader);
         Class<?> compiled = (Class<?>) compiler.getMethod("parseClass", String.class).invoke(instance, source);
@@ -60,8 +60,8 @@ public final class WatchScript {
         return SKIP;
     }
 
-    public boolean isOnly() {
-        return only;
+    public boolean isScriptOnly() {
+        return scriptOnly;
     }
 
     public Object execute(Object target, Object[] args, Object result, Throwable error, long cost, Integer line)
