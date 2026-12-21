@@ -99,6 +99,11 @@ public class McpDispatcherTest {
                 .getJSONObject("properties")
                 .getJSONObject("printLvt"));
 
+        for (String name : new String[]{"change_body", "change_result"}) {
+            JSONObject props = findTool(tools, name).getJSONObject("inputSchema").getJSONObject("properties");
+            Assertions.assertTrue(props.getJSONObject("mode").getString("description").contains("2 means Groovy"));
+            Assertions.assertTrue(props.getJSONObject("body").getString("description").contains("Groovy mode 2"));
+        }
         JSONObject changeResult = findTool(tools, "change_result");
         Assertions.assertNotNull(changeResult);
         Assertions.assertTrue(changeResult.getString("description").contains("$proceed()"));

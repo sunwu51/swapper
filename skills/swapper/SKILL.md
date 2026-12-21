@@ -119,6 +119,39 @@ values follow `printFormat` and `depthForJson`. Returning null logs null.
 Returning `skip()` suppresses the hit log but still consumes one hit. Watch
 callbacks triggered by a running script on the same thread are suppressed.
 
+## Use Groovy for replacements
+
+For `--change-body` and `--change-result` use `mode: 2` with a plain Groovy
+script in `body`, without enclosing Java braces. Java modes remain available
+(0 Javassist, 1 ASM). Omitting mode keeps the existing API defaults of 1 for
+change-body and 0 for change-result. Use these operations only for intentional
+changes to live behavior. The script is compiled at installation and runs on
+the calling thread with a fresh binding. Errors propagate to the caller without
+retry. Keep the transformer UUID for deletion.
+
+Change-body replaces the entire method. It binds `target` (this or null for
+static methods), `args`, `ctx` and `mdc`. Use the declared parameter types to
+select the overload. The original body does not run.
+
+```json
+{"className":"demo.Pricing","method":"price","paramTypes":["int"],"mode":2,"body":"return args[0] * 10"}
+```
+
+Change-result binds the inner receiver as `target` (null for static calls),
+the inner arguments as `args`, plus `ctx`, `mdc` and `proceed()`. Returning
+directly skips the original call. To invoke it, optionally edit elements of
+`args` using compatible types, then call `proceed()` at most once per hit.
+Use a local variable for the result. The outer method continues normally.
+Requires Java 7+ outer class files. Constructor calls cannot be replaced.
+
+```json
+{"className":"demo.Cart","method":"total","paramTypes":[],"innerClassName":"demo.Pricing","innerMethod":"price","mode":2,"body":"if (args[0] == 0) return 0; def price = proceed(); return price + 1"}
+```
+
+Return a value compatible with the declared type. Void calls discard script
+results. A null primitive result raises an error. Calling the patched method
+again from its own replacement can cause recursion.
+
 ## Asynchronous watch workflow
 
 Always give `watch`, `outer-watch`, and `trace` a unique `logId`. Installation

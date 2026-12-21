@@ -1,6 +1,6 @@
 # Swapper 开发计划
 
-第 1 项已接入 Watch 和 OuterWatch，ChangeBody 和 ChangeResult 待实现。其余三项尚未开始。示例中的脚本 API 和输出格式用于说明预期行为，具体名称在实现时确定。
+第 1 项已接入 Watch、OuterWatch、ChangeBody 和 ChangeResult。其余三项尚未开始。示例中的脚本 API 和输出格式用于说明预期行为，具体名称在实现时确定。
 
 | 顺序 | 功能 | 首版验收目标 |
 | --- | --- | --- |
@@ -40,9 +40,11 @@ return [orderId: args[0].id, costMs: cost, error: error?.message]
 
 请求字段为 `groovy` 和 `scriptOnly`。默认追加脚本结果，`scriptOnly: true` 仅输出脚本结果。脚本在业务线程同步运行，避免阻塞或修改业务对象。详细示例见 [Swapper Skill](../skills/swapper/SKILL.md#use-groovy-with-watch)。
 
-### 后续：ChangeBody / ChangeResult
+### 第三阶段：ChangeBody / ChangeResult
 
-- [ ] 保留 Java 模式，分别定义 Groovy 方法体替换和调用结果替换的语义。覆盖原调用是否执行、基本类型拆箱、void、异常传播及撤销，避免重复执行业务调用。
+- [x] 保留 Java 模式，分别定义 Groovy 方法体替换和调用结果替换的语义。覆盖原调用是否执行、基本类型拆箱、void、异常传播及撤销，避免重复执行业务调用。
+
+使用 `mode: 2` 时，`body` 为 Groovy 脚本。ChangeBody 直接替换方法体。ChangeResult 可以直接返回以跳过内层调用，也可以修改 `args` 后调用一次 `proceed()`。异常直接传给调用方。详见 [Groovy 替换示例](../skills/swapper/SKILL.md#use-groovy-for-replacements)。
 
 ## 2. Groovy 函数库与可选附加字段
 

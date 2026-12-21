@@ -3,6 +3,7 @@ package w.core;
 import w.Global;
 import w.core.model.BaseClassTransformer;
 import w.core.model.ChangeBodyTransformer;
+import w.core.model.ChangeTransformer;
 import w.core.model.ChangeResultResult;
 import w.core.model.ChangeResultTransformer;
 import w.core.model.DecompileTransformer;
@@ -101,7 +102,8 @@ public class Swapper {
         }
         Class<?> target = resolution.getTarget().getType();
         transformer.targetClassLoader(target.getClassLoader());
-        if (isDiagnosticTransformer(transformer)) {
+        boolean groovyChange = transformer instanceof ChangeTransformer && ((ChangeTransformer) transformer).usesGroovy();
+        if (isDiagnosticTransformer(transformer) || groovyChange) {
             String preflightError = diagnosticPreflight(target);
             if (preflightError != null) {
                 return SwapResult.failure(message, preflightError, resolution.candidateMaps());
@@ -152,21 +154,24 @@ public class Swapper {
             classes.addAll(((ChangeResultTransformer) transformer).prepareNestedTargets(classes));
         }
 
-        boolean diagnosticRegistered = false;
+        boolean callbackRegistered = false;
         try {
             if (transformer instanceof WatchTransformer) {
                 DiagnosticRuntime.register(((WatchTransformer) transformer).config());
-                diagnosticRegistered = true;
+                callbackRegistered = true;
             } else if (transformer instanceof OuterWatchTransformer) {
                 DiagnosticRuntime.register(((OuterWatchTransformer) transformer).config());
-                diagnosticRegistered = true;
+                callbackRegistered = true;
             } else if (transformer instanceof TraceTransformer) {
                 DiagnosticRuntime.register(((TraceTransformer) transformer).config());
-                diagnosticRegistered = true;
+                callbackRegistered = true;
+            } else if (groovyChange) {
+                ((ChangeTransformer) transformer).registerScript();
+                callbackRegistered = true;
             }
             Global.addTransformer(transformer);
         } catch (Throwable e) {
-            if (diagnosticRegistered) {
+            if (callbackRegistered) {
                 transformer.clear();
             }
             Global.error("add transformer error:", e);
