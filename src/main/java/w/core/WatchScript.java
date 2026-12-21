@@ -16,6 +16,7 @@ public final class WatchScript {
     private final Constructor<?> script;
     private final Constructor<?> closure;
     private final Method run;
+    private final Class<?> gStringClass;
     private final boolean scriptOnly;
     private final Method mdcReader;
 
@@ -49,6 +50,7 @@ public final class WatchScript {
         Class<?> compiler = loader.loadClass("groovy.lang.GroovyClassLoader");
         Object instance = compiler.getConstructor(ClassLoader.class).newInstance(loader);
         Class<?> compiled = (Class<?>) compiler.getMethod("parseClass", String.class).invoke(instance, source);
+        gStringClass = loader.loadClass("groovy.lang.GString");
         Class<?> base = loader.loadClass("groovy.lang.Script");
         if (!base.isAssignableFrom(compiled)) {
             throw new IllegalArgumentException("Expected an executable Groovy script");
@@ -63,6 +65,10 @@ public final class WatchScript {
 
     public static Object skip() {
         return SKIP;
+    }
+
+    public boolean isTextResult(Object value) {
+        return value instanceof String || gStringClass.isInstance(value);
     }
 
     public boolean isScriptOnly() {

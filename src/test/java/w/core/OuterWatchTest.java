@@ -221,7 +221,7 @@ public class OuterWatchTest {
         }
         Assertions.assertTrue(Global.readLogs(msg.getId(), 0, 20, 0).stream()
                 .map(log -> String.valueOf(log.get("content")))
-                .anyMatch(s -> s.contains("groovy:30|outer|true") && !s.contains("lvt:")));
+                .anyMatch(s -> s.equals("30|outer|true")));
     }
 
     @Test
@@ -238,7 +238,7 @@ public class OuterWatchTest {
         target.ow1(1, 2);
         Assertions.assertTrue(Global.readLogs(msg.getId(), 0, 20, 0).stream()
                 .map(log -> String.valueOf(log.get("content")))
-                .anyMatch(s -> s.contains("groovy:outer|") && s.contains("|4.0|null|true|true") && !s.contains("req:")));
+                .anyMatch(s -> s.startsWith("outer|") && s.contains("|4.0|null|true|true") && !s.contains("req:")));
     }
 
     @Test

@@ -184,7 +184,7 @@ class WatchClassLoaderIntegrationTest {
             List<Map<String, Object>> logs = Global.readLogs(watch.getId(), 0, 20, 0);
             for (String value : new String[]{"a:a", "b:b"}) {
                 Assertions.assertTrue(logs.stream().anyMatch(log ->
-                        log.get("content").toString().contains("groovy:" + value)));
+                        value.equals(log.get("content"))));
             }
         } finally {
             release.countDown();
@@ -204,6 +204,7 @@ class WatchClassLoaderIntegrationTest {
         first.setScriptOnly(true);
         WatchMessage second = message("groovy-second");
         second.setClassLoaderHash(hash);
+        second.setPrintFormat(2);
         second.setGroovy("assert !binding.hasVariable('saved'); return result");
         Assertions.assertTrue(Swapper.getInstance().swap(first).isSuccess());
         Assertions.assertTrue(Swapper.getInstance().swap(second).isSuccess());
@@ -212,10 +213,40 @@ class WatchClassLoaderIntegrationTest {
         Assertions.assertEquals("echo:hide", echo.invoke(target, "hide"));
         List<Map<String, Object>> logs = Global.readLogs(first.getId(), 0, 20, 0);
         Assertions.assertEquals(1, logs.size());
-        Assertions.assertTrue(logs.get(0).get("content").toString().contains("groovy:echo:nested"));
+        Assertions.assertEquals("echo:nested", logs.get(0).get("content"));
         logs = Global.readLogs(second.getId(), 0, 20, 0);
         Assertions.assertEquals(2, logs.size());
         Assertions.assertTrue(logs.stream().allMatch(log -> log.get("content").toString().contains("groovy:echo:")));
+    }
+
+    @Test
+    void scriptOnlyPrintsTextVerbatimAndFormatsObjects() throws Exception {
+        Class<?> type = new TestLoaders.NullParentLoader(TestLoaders.classBytes("w/core/LoaderWatchTarget.class"))
+                .loadClass("w.core.LoaderWatchTarget");
+        Object target = type.newInstance();
+        Method echo = type.getMethod("echo", String.class);
+        for (int format : new int[]{1, 2}) {
+            WatchMessage watch = message("groovy-output-" + format);
+            watch.setClassLoaderHash(ClassTargetResolver.identityHash(type.getClassLoader()));
+            watch.setScriptOnly(true);
+            watch.setPrintFormat(format);
+            watch.setGroovy("if (args[0] == 'map') return [id:42]; "
+                    + "if (args[0] == 'null') return null; "
+                    + "if (args[0] == 'text') return 'a\"b\\nc'; return \"value=$result\"");
+            SwapResult installed = Swapper.getInstance().swap(watch);
+            Assertions.assertTrue(installed.isSuccess(), installed.getMessage());
+            for (String arg : new String[]{"text", "interpolation", "map", "null"}) {
+                echo.invoke(target, arg);
+            }
+            List<Map<String, Object>> logs = Global.readLogs(watch.getId(), 0, 20, 0);
+            Assertions.assertEquals(4, logs.size());
+            Assertions.assertEquals("a\"b\nc", logs.get(0).get("content"));
+            Assertions.assertEquals("value=echo:interpolation", logs.get(1).get("content"));
+            Assertions.assertEquals(format == 1 ? "{id=42}" : Global.toJson(java.util.Collections.singletonMap("id", 42), 3),
+                    logs.get(2).get("content"));
+            Assertions.assertEquals("null", logs.get(3).get("content"));
+            Global.deleteTransformer(installed.getTransformerId());
+        }
     }
 
     @Test
@@ -228,13 +259,14 @@ class WatchClassLoaderIntegrationTest {
         watch.setClassLoaderHash(ClassTargetResolver.identityHash(type.getClassLoader()));
         watch.setGroovy("if (");
         Assertions.assertFalse(Swapper.getInstance().swap(watch).isSuccess());
+        watch.setScriptOnly(true);
         watch.setGroovy("throw new RuntimeException('script saw ' + error.message)");
         Assertions.assertTrue(Swapper.getInstance().swap(watch).isSuccess());
         InvocationTargetException thrown = Assertions.assertThrows(InvocationTargetException.class,
                 () -> type.getMethod("fail", String.class).invoke(target, "original"));
         Assertions.assertEquals("original", thrown.getCause().getMessage());
         Assertions.assertTrue(Global.readLogs(watch.getId(), 0, 20, 0).stream()
-                .anyMatch(log -> log.get("content").toString().contains("script saw original")));
+                .anyMatch(log -> log.get("content").toString().startsWith("groovy error: java.lang.RuntimeException: script saw original")));
     }
 
     @Test

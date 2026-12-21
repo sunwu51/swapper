@@ -113,7 +113,9 @@ empty without usable debug info. Object values are live references.
 For outer-watch, `target` is the enclosing receiver, `line` is the
 call site and the remaining values describe the inner call. Output is appended
 by default. With `scriptOnly: true` only the script output or script error is
-logged, without formatting default argument or local snapshots. Returning null logs null.
+logged, without the normal `groovy:` result prefix. Errors keep `groovy error:`.
+Both modes print String and GString verbatim, even with JSON selected. Other
+values follow `printFormat` and `depthForJson`. Returning null logs null.
 Returning `skip()` suppresses the hit log but still consumes one hit. Watch
 callbacks triggered by a running script on the same thread are suppressed.
 

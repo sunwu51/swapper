@@ -254,7 +254,7 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         }
     }
 
-    // null suppresses the whole hit; a Groovy null result is rendered as "groovy:null".
+    // null suppresses the whole hit; a Groovy null result is formatted as the text "null".
     private String renderScript(WatchScript script, Object target, Object[] args, Object result,
                                 Throwable error, long cost, Integer line, Map<String, Object> locals,
                                 int format, int depth) {
@@ -267,7 +267,8 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
             if (value == WatchScript.skip()) {
                 return null;
             }
-            return (script.isScriptOnly() ? "" : ", ") + "groovy:" + format(value, format, depth);
+            String output = script.isTextResult(value) ? value.toString() : format(value, format, depth);
+            return script.isScriptOnly() ? output : ", groovy:" + output;
         } catch (Throwable failure) {
             return (script.isScriptOnly() ? "" : ", ") + "groovy error: " + failure;
         } finally {
