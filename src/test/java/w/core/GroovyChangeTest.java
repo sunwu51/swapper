@@ -87,6 +87,12 @@ class GroovyChangeTest {
     }
 
     @Test
+    void scriptClassIsNamedAfterTransformerId() {
+        SwapResult swap = apply(body("name", "return this.class.name"));
+        assertEquals("SwapperReplacement_" + swap.getTransformerId().toString().replace("-", ""), target.name());
+    }
+
+    @Test
     void bodySupportsStaticVoidAndGString() {
         apply(body("twice", "assert target == null; return 7", "double"));
         assertEquals(7.0, Target.twice(4));

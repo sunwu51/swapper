@@ -13,8 +13,8 @@ public final class GroovyReplacement {
         this.script = script;
     }
 
-    public static MethodHandle compile(String body, ClassLoader loader) throws Exception {
-        GroovyReplacement replacement = new GroovyReplacement(GroovyScript.compile(body, loader));
+    public static MethodHandle compile(String body, ClassLoader loader, String className) throws Exception {
+        GroovyReplacement replacement = new GroovyReplacement(GroovyScript.compile(body, loader, className));
         MethodType type = MethodType.methodType(Object.class, Object.class, Object[].class,
                 Class.class, MethodHandle.class);
         return MethodHandles.lookup().findVirtual(GroovyReplacement.class, "invoke", type).bindTo(replacement);

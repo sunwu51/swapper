@@ -127,7 +127,8 @@ script in `body`, without enclosing Java braces. Java modes remain available
 change-body and 0 for change-result. Use these operations only for intentional
 changes to live behavior. The script is compiled at installation and runs on
 the calling thread with a fresh binding. Errors propagate to the caller without
-retry. Keep the transformer UUID for deletion.
+retry. Keep the transformer UUID for deletion. The compiled script class is
+named `SwapperReplacement_<UUID without dashes>`, so it can be decompiled by name.
 
 Change-body replaces the entire method. It binds `target` (this or null for
 static methods), `args`, `ctx` and `mdc`. Use the declared parameter types to

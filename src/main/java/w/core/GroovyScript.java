@@ -20,6 +20,11 @@ final class GroovyScript {
     private final Method mdcReader;
 
     static GroovyScript compile(String source, ClassLoader target) throws Exception {
+        return compile(source, target, null);
+    }
+
+    /** A null className keeps Groovy's generated script name. */
+    static GroovyScript compile(String source, ClassLoader target, String className) throws Exception {
         if (source == null || source.trim().isEmpty()) {
             throw new IllegalArgumentException("Groovy body is required");
         }
@@ -28,7 +33,7 @@ final class GroovyScript {
         ClassLoader original = thread.getContextClassLoader();
         try {
             thread.setContextClassLoader(loader);
-            return new GroovyScript(source, loader, target);
+            return new GroovyScript(source, loader, target, className);
         } catch (InvocationTargetException e) {
             throw new IllegalArgumentException("Groovy compilation failed: " + e.getCause(), e.getCause());
         } finally {
@@ -37,13 +42,18 @@ final class GroovyScript {
     }
 
     // The packaged agent keeps Groovy inside W-INF/lib, invisible to the agent loader.
-    private GroovyScript(String source, ClassLoader loader, ClassLoader targetLoader) throws Exception {
+    private GroovyScript(String source, ClassLoader loader, ClassLoader targetLoader, String className)
+            throws Exception {
         this.mdcReader = Tool.resolveMdcReader(targetLoader);
         cast = loader.loadClass("org.codehaus.groovy.runtime.typehandling.DefaultTypeTransformation")
                 .getMethod("castToType", Object.class, Class.class);
         Class<?> compiler = loader.loadClass("groovy.lang.GroovyClassLoader");
         Object instance = compiler.getConstructor(ClassLoader.class).newInstance(loader);
-        Class<?> compiled = (Class<?>) compiler.getMethod("parseClass", String.class).invoke(instance, source);
+        Class<?> compiled = className == null
+                ? (Class<?>) compiler.getMethod("parseClass", String.class).invoke(instance, source)
+                // Groovy derives the script class name from the file name.
+                : (Class<?>) compiler.getMethod("parseClass", String.class, String.class)
+                        .invoke(instance, source, className + ".groovy");
         gStringClass = loader.loadClass("groovy.lang.GString");
         Class<?> base = loader.loadClass("groovy.lang.Script");
         if (!base.isAssignableFrom(compiled)) {
