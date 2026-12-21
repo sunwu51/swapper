@@ -92,7 +92,7 @@ public class OuterWatchTransformer extends BaseClassTransformer {
         this.printFormat = watchMessage.getPrintFormat();
         this.traceId = watchMessage.getId();
         this.includeNested = watchMessage.isIncludeNested();
-        this.printLvt = watchMessage.isPrintLvt() && !watchMessage.isScriptOnly();
+        this.printLvt = watchMessage.isPrintLvt();
         this.ognl = watchMessage.getOgnl();
         this.depthForJson = watchMessage.getDepthForJson() <= 0 ? 3 : watchMessage.getDepthForJson();
         this.variables = watchMessage.getVariables();

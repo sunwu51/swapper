@@ -32,7 +32,7 @@ if (args[0]?.userId != 10086) return skip()
 return [orderId: args[0].id, costMs: cost, error: error?.message]
 ```
 
-- [x] 提供 `target`、`args`、`result`、`error`、`cost`（毫秒）。OuterWatch 的 `target` 沿用外层方法的 this，参数、结果和异常对应内层调用，额外提供调用行号 `line`。
+- [x] 提供 `target`、`args`、`result`、`error`、`cost`（毫秒）。OuterWatch 的 `target` 沿用外层方法的 this，参数、结果和异常对应内层调用，额外提供调用行号 `line`。两者均提供 `ctx` 和 `mdc`，仅 OuterWatch 开启 LVT 时提供 `locals`。
 - [x] 支持仅输出脚本结果、追加到原日志和 `skip()` 跳过本次输出。区分返回 `null` 和跳过，跳过输出仍消耗一次任务次数。
 - [x] 仅输出脚本结果时避免默认参数快照及结果序列化。验证脚本抛错不会替换原返回值或原异常。提示脚本仍可能阻塞业务线程或修改传入对象。
 

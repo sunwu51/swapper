@@ -204,12 +204,34 @@ public class OuterWatchTest {
     }
 
     @Test
+    public void outerGroovyExposesLvtEvenWithScriptOnly() {
+        OuterWatchMessage msg = new OuterWatchMessage();
+        msg.setId("groovy-lvt");
+        msg.setSignature("w.core.WatchTarget#callOw1WithLocals");
+        msg.setInnerSignature("*#ow1");
+        msg.setPrintLvt(true);
+        msg.setScriptOnly(true);
+        msg.setGroovy("return [locals.a + locals.b, mdc.requestId, binding.hasVariable('ctx')].join('|')");
+        Assertions.assertTrue(swapper.swap(msg).isSuccess());
+        try {
+            MDC.put("requestId", "outer");
+            Assertions.assertEquals(31, target.callOw1WithLocals());
+        } finally {
+            MDC.clear();
+        }
+        Assertions.assertTrue(Global.readLogs(msg.getId(), 0, 20, 0).stream()
+                .map(log -> String.valueOf(log.get("content")))
+                .anyMatch(s -> s.contains("groovy:30|outer|true") && !s.contains("lvt:")));
+    }
+
+    @Test
     public void outerGroovyUsesInnerArgumentsAndOuterTarget() {
         OuterWatchMessage msg = new OuterWatchMessage();
         msg.setId("groovy-outer");
         msg.setSignature("w.core.WatchTarget#ow1");
         msg.setInnerSignature("*#add");
-        msg.setGroovy("return [target.name, args[0], result, error, line != null, cost >= 0].join('|')");
+        msg.setGroovy("assert !binding.hasVariable('locals'); "
+                + "return [target.name, args[0], result, error, line != null, cost >= 0].join('|')");
         msg.setScriptOnly(true);
         target.name = "outer";
         Assertions.assertTrue(swapper.swap(msg).isSuccess());

@@ -1,5 +1,8 @@
 package w.core;
 
+import w.core.asm.Tool;
+import w.util.SpringUtils;
+
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -14,6 +17,7 @@ public final class WatchScript {
     private final Constructor<?> closure;
     private final Method run;
     private final boolean scriptOnly;
+    private final Method mdcReader;
 
     public static WatchScript compile(String source, boolean scriptOnly, String ognl, ClassLoader target) throws Exception {
         if (source == null || source.trim().isEmpty()) {
@@ -30,7 +34,7 @@ public final class WatchScript {
         ClassLoader original = thread.getContextClassLoader();
         try {
             thread.setContextClassLoader(loader);
-            return new WatchScript(source, scriptOnly, loader);
+            return new WatchScript(source, scriptOnly, loader, target);
         } catch (InvocationTargetException e) {
             throw new IllegalArgumentException("Groovy compilation failed: " + e.getCause(), e.getCause());
         } finally {
@@ -39,7 +43,8 @@ public final class WatchScript {
     }
 
     // The packaged agent keeps Groovy inside W-INF/lib, invisible to the agent loader.
-    private WatchScript(String source, boolean scriptOnly, ClassLoader loader) throws Exception {
+    private WatchScript(String source, boolean scriptOnly, ClassLoader loader, ClassLoader targetLoader) throws Exception {
+        this.mdcReader = Tool.resolveMdcReader(targetLoader);
         this.scriptOnly = scriptOnly;
         Class<?> compiler = loader.loadClass("groovy.lang.GroovyClassLoader");
         Object instance = compiler.getConstructor(ClassLoader.class).newInstance(loader);
@@ -66,6 +71,11 @@ public final class WatchScript {
 
     public Object execute(Object target, Object[] args, Object result, Throwable error, long cost, Integer line)
             throws Throwable {
+        return execute(target, args, result, error, cost, line, null);
+    }
+
+    public Object execute(Object target, Object[] args, Object result, Throwable error, long cost, Integer line,
+                          Map<String, Object> locals) throws Throwable {
         Map<String, Object> values = new HashMap<>();
         values.put("target", target);
         values.put("args", args);
@@ -73,6 +83,12 @@ public final class WatchScript {
         values.put("error", error);
         values.put("cost", cost);
         values.put("line", line);
+        values.put("ctx", SpringUtils.getSpringBootApplicationContext());
+        Map<String, String> mdc = Tool.getMdcContextMap(mdcReader);
+        values.put("mdc", mdc == null ? new HashMap<String, String>() : mdc);
+        if (locals != null) {
+            values.put("locals", locals);
+        }
         values.put("skip", closure.newInstance(WatchScript.class, "skip"));
         Thread thread = Thread.currentThread();
         ClassLoader original = thread.getContextClassLoader();

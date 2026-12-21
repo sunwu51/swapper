@@ -91,7 +91,7 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
             }
             Global.checkCountAndUnload(config.getId());
             WatchScript script = config.getScript();
-            String extra = renderScript(script, target, args, result, throwable, cost, null,
+            String extra = renderScript(script, target, args, result, throwable, cost, null, token.locals,
                     config.getPrintFormat(), config.getDepthForJson());
             if (extra == null) {
                 return;
@@ -144,13 +144,13 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         if (config == null || Boolean.TRUE.equals(runningScript.get())) {
             return null;
         }
-        String argsSnapshot = config.getScript() != null && config.getScript().isScriptOnly()
-                ? null : formatArgs(args, config.getPrintFormat(), config.getDepthForJson());
-        String localsSnapshot = config.isPrintLvt()
-                ? formatLocals(localNames, localValues, config.getPrintFormat(), config.getDepthForJson())
-                : null;
+        boolean scriptOnly = config.getScript() != null && config.getScript().isScriptOnly();
+        String argsSnapshot = scriptOnly ? null : formatArgs(args, config.getPrintFormat(), config.getDepthForJson());
+        Map<String, Object> locals = config.isPrintLvt() ? collectLocals(localNames, localValues) : null;
+        String localsSnapshot = locals != null && !locals.isEmpty() && !scriptOnly
+                ? format(locals, config.getPrintFormat(), config.getDepthForJson()) : null;
         RequestUtils.fillCurThread(config.getTraceId());
-        return new Token(config, argsSnapshot, localsSnapshot);
+        return new Token(config, argsSnapshot, localsSnapshot, config.getScript() == null ? null : locals);
     }
 
     @Override
@@ -165,7 +165,7 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
             long cost = System.currentTimeMillis() - start;
             Global.checkCountAndUnload(config.getId());
             WatchScript script = config.getScript();
-            String extra = renderScript(script, target, args, result, throwable, cost, line,
+            String extra = renderScript(script, target, args, result, throwable, cost, line, token.locals,
                     config.getPrintFormat(), config.getDepthForJson());
             if (extra == null) {
                 return;
@@ -256,13 +256,14 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
 
     // null suppresses the whole hit; a Groovy null result is rendered as "groovy:null".
     private String renderScript(WatchScript script, Object target, Object[] args, Object result,
-                                Throwable error, long cost, Integer line, int format, int depth) {
+                                Throwable error, long cost, Integer line, Map<String, Object> locals,
+                                int format, int depth) {
         if (script == null) {
             return "";
         }
         runningScript.set(true);
         try {
-            Object value = script.execute(target, args, result, error, cost, line);
+            Object value = script.execute(target, args, result, error, cost, line, locals);
             if (value == WatchScript.skip()) {
                 return null;
             }
@@ -288,15 +289,15 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         }
     }
 
-    private String formatLocals(String[] names, Object[] values, int printFormat, int depthForJson) {
-        if (names == null || values == null || names.length == 0 || names.length != values.length) {
-            return null;
-        }
+    private Map<String, Object> collectLocals(String[] names, Object[] values) {
         Map<String, Object> locals = new LinkedHashMap<>();
+        if (names == null || values == null || names.length != values.length) {
+            return locals;
+        }
         for (int i = 0; i < names.length; i++) {
             locals.put(names[i], values[i]);
         }
-        return format(locals, printFormat, depthForJson);
+        return locals;
     }
 
     private String formatError(Throwable e) {
@@ -311,16 +312,18 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         private final Object config;
         private final String argsSnapshot;
         private final String localsSnapshot;
+        private final Map<String, Object> locals;
 
         private Token(Object config) {
-            this(config, null, null);
+            this(config, null);
         }
 
         private Token(Object config, String argsSnapshot) {
-            this(config, argsSnapshot, null);
+            this(config, argsSnapshot, null, null);
         }
 
-        private Token(Object config, String argsSnapshot, String localsSnapshot) {
+        private Token(Object config, String argsSnapshot, String localsSnapshot, Map<String, Object> locals) {
+            this.locals = locals;
             this.config = config;
             this.argsSnapshot = argsSnapshot;
             this.localsSnapshot = localsSnapshot;

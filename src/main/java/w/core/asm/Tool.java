@@ -101,7 +101,7 @@ public class Tool {
     }
 
     public static String getMdcContextMapString(int printFormat, int depthForJson) {
-        Object mdc = getMdcContextMap();
+        Object mdc = getMdcContextMap(resolveMdcReader(Global.getClassLoader()));
         return formatValue(mdc, printFormat, depthForJson);
     }
 
@@ -155,11 +155,18 @@ public class Tool {
         return value == null || value.trim().isEmpty();
     }
 
-    private static Object getMdcContextMap() {
+    public static Method resolveMdcReader(ClassLoader loader) {
         try {
-            Class<?> mdcClass = Global.getClassLoader().loadClass("org.slf4j.MDC");
-            Method getCopyOfContextMap = mdcClass.getMethod("getCopyOfContextMap");
-            return getCopyOfContextMap.invoke(null);
+            return Class.forName("org.slf4j.MDC", false, loader).getMethod("getCopyOfContextMap");
+        } catch (ReflectiveOperationException | LinkageError | SecurityException ignored) {
+            return null;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    public static Map<String, String> getMdcContextMap(Method reader) {
+        try {
+            return reader == null ? null : (Map<String, String>) reader.invoke(null);
         } catch (Throwable ignored) {
             return null;
         }

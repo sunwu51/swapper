@@ -105,10 +105,15 @@ objects can still be shared. Use trusted, read-only scripts and avoid blocking.
 ```
 
 Bindings include `target` (this or null), `args`, `result`, `error` and `cost` in
-milliseconds. For outer-watch, `target` is the enclosing receiver, `line` is the
+milliseconds. Both tools bind `ctx` (detected Spring ApplicationContext or null)
+and `mdc` (a copy of the current thread's SLF4J MDC at exit, or an empty map).
+Only outer-watch with `printLvt: true` binds `locals`, including in script-only
+mode. It maps in-scope names to values captured before the inner call, or is
+empty without usable debug info. Object values are live references.
+For outer-watch, `target` is the enclosing receiver, `line` is the
 call site and the remaining values describe the inner call. Output is appended
 by default. With `scriptOnly: true` only the script output or script error is
-logged, without argument or local snapshots. Returning null logs null.
+logged, without formatting default argument or local snapshots. Returning null logs null.
 Returning `skip()` suppresses the hit log but still consumes one hit. Watch
 callbacks triggered by a running script on the same thread are suppressed.
 

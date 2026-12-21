@@ -39,6 +39,9 @@ public class McpDispatcherTest {
             JSONObject props = findTool(tools, name).getJSONObject("inputSchema").getJSONObject("properties");
             Assertions.assertEquals("string", props.getJSONObject("groovy").getString("type"));
             Assertions.assertEquals("boolean", props.getJSONObject("scriptOnly").getString("type"));
+            String description = props.getJSONObject("groovy").getString("description");
+            Assertions.assertTrue(description.contains("ctx") && description.contains("mdc"));
+            Assertions.assertEquals("outer_watch".equals(name), description.contains("locals"));
         }
         JSONObject watch = findTool(tools, "watch");
         Assertions.assertNotNull(watch);
