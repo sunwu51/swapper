@@ -204,6 +204,22 @@ public class OuterWatchTest {
     }
 
     @Test
+    public void outerGroovyUsesInnerArgumentsAndOuterTarget() {
+        OuterWatchMessage msg = new OuterWatchMessage();
+        msg.setId("groovy-outer");
+        msg.setSignature("w.core.WatchTarget#ow1");
+        msg.setInnerSignature("*#add");
+        msg.setGroovy("return [target.name, args[0], result, error, line != null, cost >= 0].join('|')");
+        msg.setScriptOnly(true);
+        target.name = "outer";
+        Assertions.assertTrue(swapper.swap(msg).isSuccess());
+        target.ow1(1, 2);
+        Assertions.assertTrue(Global.readLogs(msg.getId(), 0, 20, 0).stream()
+                .map(log -> String.valueOf(log.get("content")))
+                .anyMatch(s -> s.contains("groovy:outer|") && s.contains("|4.0|null|true|true") && !s.contains("req:")));
+    }
+
+    @Test
     public void watchShouldLogOgnlValueFromThisRoot() {
         String logId = "watch-ognl-" + System.nanoTime();
         long since = System.currentTimeMillis();

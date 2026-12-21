@@ -1,5 +1,7 @@
 package w.core.diagnostic;
 
+import w.core.WatchScript;
+
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -13,9 +15,11 @@ public final class WatchConfig {
     private final String ognl;
     private final int depthForJson;
     private final Map<String, String> variables;
+    private final WatchScript script;
 
     public WatchConfig(String id, String traceId, String methodSignature, int printFormat,
-                       int minCost, String ognl, int depthForJson, Map<String, String> variables) {
+                       int minCost, String ognl, int depthForJson, Map<String, String> variables, WatchScript script) {
+        this.script = script;
         this.id = id;
         this.traceId = traceId;
         this.methodSignature = methodSignature;
@@ -26,6 +30,10 @@ public final class WatchConfig {
         this.variables = variables == null
                 ? Collections.emptyMap()
                 : Collections.unmodifiableMap(new LinkedHashMap<>(variables));
+    }
+
+    public WatchScript getScript() {
+        return script;
     }
 
     public String getId() {

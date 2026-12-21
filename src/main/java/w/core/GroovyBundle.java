@@ -27,7 +27,7 @@ import static w.Attach.currentUrl;
 @Data
 public class GroovyBundle {
     private static final Map<ClassLoader, EngineContext> ENGINES = new IdentityHashMap<>();
-    private static JarInJarClassLoader groovyLibraryClassLoader;
+    private static ClassLoader groovyLibraryClassLoader;
 
     public static Object eval(String script) throws Exception {
         return eval(script, Global.getClassLoader());
@@ -82,7 +82,15 @@ public class GroovyBundle {
         }
     }
 
-    private static synchronized JarInJarClassLoader groovyLibraryClassLoader() throws Exception {
+    static synchronized ClassLoader groovyLibraryClassLoader() throws Exception {
+        // Exploded builds have Maven dependencies on the class path instead of W-INF/lib.
+        if (groovyLibraryClassLoader == null && currentUrl().getPath().endsWith("/")) {
+            groovyLibraryClassLoader = new URLClassLoader(new URL[]{
+                    groovy.lang.Script.class.getProtectionDomain().getCodeSource().getLocation(),
+                    groovy.json.JsonOutput.class.getProtectionDomain().getCodeSource().getLocation(),
+                    org.codehaus.groovy.jsr223.GroovyScriptEngineImpl.class.getProtectionDomain().getCodeSource().getLocation()
+            }, ClassLoader.getSystemClassLoader().getParent());
+        }
         if (groovyLibraryClassLoader == null) {
             groovyLibraryClassLoader = new JarInJarClassLoader(
                     currentUrl(), "W-INF/lib", ClassLoader.getSystemClassLoader().getParent());
@@ -161,9 +169,15 @@ public class GroovyBundle {
     public static class WGroovyClassLoader extends URLClassLoader {
         private final ClassLoader delegate;
         private final ClassLoader agentClassLoader;
+        private final boolean preferTarget;
 
         public WGroovyClassLoader(ClassLoader parent, ClassLoader delegate) throws Exception {
-            super(new URL[]{currentUrl()}, parent);
+            this(parent, delegate, false);
+        }
+
+        WGroovyClassLoader(ClassLoader parent, ClassLoader delegate, boolean preferTarget) throws Exception {
+            super(preferTarget ? new URL[0] : new URL[]{currentUrl()}, parent);
+            this.preferTarget = preferTarget;
             this.delegate = delegate;
             this.agentClassLoader = GroovyBundle.class.getClassLoader();
         }
@@ -171,6 +185,13 @@ public class GroovyBundle {
         @Override
         public Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
             if (isAgentApiClass(name)) {
+                if (preferTarget && delegate != null) {
+                    try {
+                        return delegate.loadClass(name);
+                    } catch (ClassNotFoundException ignored) {
+                        // An isolated application may not see agent APIs.
+                    }
+                }
                 return agentClassLoader.loadClass(name);
             }
             try {

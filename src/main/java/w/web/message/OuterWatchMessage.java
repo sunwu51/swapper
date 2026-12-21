@@ -32,5 +32,9 @@ public class OuterWatchMessage extends ClassTargetMessage implements RequestMess
 
     String ognl;
 
+    String groovy;
+
+    boolean scriptOnly;
+
     Map<String, String> variables;
 }

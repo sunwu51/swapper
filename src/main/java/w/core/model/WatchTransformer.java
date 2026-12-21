@@ -8,6 +8,7 @@ import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
+import w.core.WatchScript;
 import w.core.asm.WAdviceAdapter;
 import w.core.diagnostic.WatchConfig;
 import w.core.diagnostic.DiagnosticRuntime;
@@ -49,10 +50,11 @@ public class WatchTransformer extends BaseClassTransformer {
         this.variables = watchMessage.getVariables();
     }
 
-    public WatchConfig config() {
+    public WatchConfig config() throws Exception {
         String shortSignature = className.substring(className.lastIndexOf('.') + 1) + "#" + method;
         return new WatchConfig(uuid.toString(), traceId, shortSignature, printFormat,
-                minCost, ognl, depthForJson, variables);
+                minCost, ognl, depthForJson, variables,
+                WatchScript.compile(message.getGroovy(), message.isScriptOnly(), ognl, getTargetClassLoader()));
     }
 
     @Override

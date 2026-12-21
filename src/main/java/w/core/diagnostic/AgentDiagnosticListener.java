@@ -2,6 +2,7 @@ package w.core.diagnostic;
 
 import w.Global;
 import w.bridge.DiagnosticListener;
+import w.core.WatchScript;
 import w.core.asm.Tool;
 import w.core.model.OuterWatchTransformer;
 import w.core.model.TraceTransformer;
@@ -17,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Agent-side diagnostic implementation. Tokens retain stable configs across reset/delete.
  */
 public final class AgentDiagnosticListener implements DiagnosticListener {
+    private final ThreadLocal<Boolean> runningScript = new ThreadLocal<>();
     private final Map<String, WatchConfig> watchConfigs = new ConcurrentHashMap<>();
     private final Map<String, OuterWatchConfig> outerConfigs = new ConcurrentHashMap<>();
     private final Map<String, TraceConfig> traceConfigs = new ConcurrentHashMap<>();
@@ -65,10 +67,11 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
     @Override
     public Object watchEnter(String id, Object[] args) {
         WatchConfig config = watchConfigs.get(id);
-        if (config == null) {
+        if (config == null || Boolean.TRUE.equals(runningScript.get())) {
             return null;
         }
-        String argsSnapshot = formatArgs(args, config.getPrintFormat(), config.getDepthForJson());
+        String argsSnapshot = config.getScript() != null && config.getScript().isOnly()
+                ? null : formatArgs(args, config.getPrintFormat(), config.getDepthForJson());
         RequestUtils.fillCurThread(config.getTraceId());
         return new Token(config, argsSnapshot);
     }
@@ -87,6 +90,16 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
                 return;
             }
             Global.checkCountAndUnload(config.getId());
+            WatchScript script = config.getScript();
+            String extra = renderScript(script, target, args, result, throwable, cost, null,
+                    config.getPrintFormat(), config.getDepthForJson());
+            if (extra == null) {
+                return;
+            }
+            if (script != null && script.isOnly()) {
+                Global.info(extra);
+                return;
+            }
             StringBuilder message = new StringBuilder(config.getMethodSignature())
                     .append(", cost:").append(cost).append("ms, req:")
                     .append(token.argsSnapshot)
@@ -99,7 +112,7 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
                         target, config.getOgnl(), config.getPrintFormat(), args, result, throwable,
                         config.getDepthForJson(), config.getVariables()));
             }
-            Global.info(message);
+            Global.info(message.append(extra));
         } finally {
             RequestUtils.clearRequestCtx();
         }
@@ -128,10 +141,11 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
     @Override
     public Object outerCallEnter(String id, Object[] args, String[] localNames, Object[] localValues) {
         OuterWatchConfig config = outerConfigs.get(id);
-        if (config == null) {
+        if (config == null || Boolean.TRUE.equals(runningScript.get())) {
             return null;
         }
-        String argsSnapshot = formatArgs(args, config.getPrintFormat(), config.getDepthForJson());
+        String argsSnapshot = config.getScript() != null && config.getScript().isOnly()
+                ? null : formatArgs(args, config.getPrintFormat(), config.getDepthForJson());
         String localsSnapshot = config.isPrintLvt()
                 ? formatLocals(localNames, localValues, config.getPrintFormat(), config.getDepthForJson())
                 : null;
@@ -150,6 +164,16 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         try {
             long cost = System.currentTimeMillis() - start;
             Global.checkCountAndUnload(config.getId());
+            WatchScript script = config.getScript();
+            String extra = renderScript(script, target, args, result, throwable, cost, line,
+                    config.getPrintFormat(), config.getDepthForJson());
+            if (extra == null) {
+                return;
+            }
+            if (script != null && script.isOnly()) {
+                Global.info(extra);
+                return;
+            }
             StringBuilder message = new StringBuilder("line: ").append(line)
                     .append(", ").append(config.getMethodSignature())
                     .append(", cost: ").append(cost).append("ms, req: ")
@@ -168,7 +192,7 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
                         target, config.getOgnl(), config.getPrintFormat(), args, result, throwable,
                         config.getDepthForJson(), config.getVariables()));
             }
-            Global.info(message);
+            Global.info(message.append(extra));
         } finally {
             RequestUtils.clearRequestCtx();
         }
@@ -227,6 +251,26 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
             return Arrays.toString(args);
         } catch (Throwable e) {
             return formatError(e);
+        }
+    }
+
+    // null suppresses the whole hit; a Groovy null result is rendered as "groovy:null".
+    private String renderScript(WatchScript script, Object target, Object[] args, Object result,
+                                Throwable error, long cost, Integer line, int format, int depth) {
+        if (script == null) {
+            return "";
+        }
+        runningScript.set(true);
+        try {
+            Object value = script.execute(target, args, result, error, cost, line);
+            if (value == WatchScript.skip()) {
+                return null;
+            }
+            return (script.isOnly() ? "" : ", ") + "groovy:" + format(value, format, depth);
+        } catch (Throwable failure) {
+            return (script.isOnly() ? "" : ", ") + "groovy error: " + failure;
+        } finally {
+            runningScript.remove();
         }
     }
 

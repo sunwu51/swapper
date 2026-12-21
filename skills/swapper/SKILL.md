@@ -40,8 +40,8 @@ The `.cmd` wrapper delegates JSON handling to the PowerShell included with suppo
 | Option | JSON parameters | Purpose |
 | --- | --- | --- |
 | `--tools` | `{}` | Show server-provided tool schemas. |
-| `--watch` | `{"signature":"pkg.Class#method","logId":"id","printFormat":2}` | Log method arguments, return value, exception, and duration on invocation. Optional: `classLoaderHash`, `minCost`, `depthForJson`, `ognl`, `variables`. |
-| `--outer-watch` | `{"signature":"pkg.Outer#method","innerSignature":"pkg.Inner#method","logId":"id"}` | Observe an inner call made from an outer method. Use `"*#method"` for an unknown/lambda inner owner. The synchronous result's `data.inspectedCalls` identifies matched source lines and outer/inner signatures; each entry also has an `outerDisplay` that maps synthetic `lambda$` methods back to their source method (e.g. `pkg.Outer#method[lambda$5]`). The call fails with "nothing was instrumented" when no call site matches. Optional: `classLoaderHash`, `includeNested`, `printLvt`, `printFormat`, `ognl`, `variables`. `includeNested` defaults to true and recursively scans nested lambdas and lambdas inside anonymous inner classes. |
+| `--watch` | `{"signature":"pkg.Class#method","logId":"id","printFormat":2}` | Log method arguments, return value, exception, and duration on invocation. Optional: `classLoaderHash`, `minCost`, `depthForJson`, `ognl`, `variables`, `groovy`, `scriptOnly`. |
+| `--outer-watch` | `{"signature":"pkg.Outer#method","innerSignature":"pkg.Inner#method","logId":"id"}` | Observe an inner call made from an outer method. Use `"*#method"` for an unknown/lambda inner owner. The synchronous result's `data.inspectedCalls` identifies matched source lines and outer/inner signatures; each entry also has an `outerDisplay` that maps synthetic `lambda$` methods back to their source method (e.g. `pkg.Outer#method[lambda$5]`). The call fails with "nothing was instrumented" when no call site matches. Optional: `classLoaderHash`, `includeNested`, `printLvt`, `printFormat`, `ognl`, `variables`, `groovy`, `scriptOnly`. `includeNested` defaults to true and recursively scans nested lambdas and lambdas inside anonymous inner classes. |
 | `--trace` | `{"signature":"pkg.Class#method","logId":"id"}` | Log the synchronous method-call path. Optional: `classLoaderHash`, `minCost`, `ignoreZero`, `includeNested`. |
 | `--logs` | `{"logId":"id","timeoutMs":5000,"maxLines":100}` | Read logs for one diagnostic correlation ID. Optional: `since`; `timeoutMs` is at most 30000. |
 | `--decompile` | `{"className":"pkg.Class","logId":"id"}` | Decompile a loaded class. The synchronous result includes source, line mapping, and `INVOKE*` call sites whose `outerSignature`/`innerSignature` can be passed to outer-watch; output is also available through `--logs`. Optional: `classLoaderHash`. |
@@ -85,6 +85,32 @@ calls using the same loader but are not shared across loaders. When
 `Global.getClassLoader()`. Agent APIs including `w.Global`, `w.util.*`,
 `w.core.*`, and `w.web.message.*` remain visible to both commands even when the
 selected application ClassLoader cannot load the agent jar directly.
+
+## Use Groovy with watch
+
+Use `groovy` instead of `ognl` for multi-step diagnostics. The agent compiles the
+script at installation against the selected target loader. Each qualifying exit
+runs synchronously on the application thread with a fresh script and binding.
+There is no interactive eval state or shell prefix. Static fields and live
+objects can still be shared. Use trusted, read-only scripts and avoid blocking.
+
+```json
+{
+  "signature": "com.example.OrderService#createOrder",
+  "logId": "order-groovy",
+  "groovy": "if (!error && cost < 100) return skip(); return [id: args[0]?.id, ms: cost, failure: error?.message]",
+  "scriptOnly": true,
+  "printFormat": 2
+}
+```
+
+Bindings include `target` (this or null), `args`, `result`, `error` and `cost` in
+milliseconds. For outer-watch, `target` is the enclosing receiver, `line` is the
+call site and the remaining values describe the inner call. Output is appended
+by default. With `scriptOnly: true` only the script output or script error is
+logged, without argument or local snapshots. Returning null logs null.
+Returning `skip()` suppresses the hit log but still consumes one hit. Watch
+callbacks triggered by a running script on the same thread are suppressed.
 
 ## Use OGNL with watch
 

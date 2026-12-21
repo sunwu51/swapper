@@ -28,5 +28,9 @@ public class WatchMessage extends ClassTargetMessage implements RequestMessage {
 
     String ognl;
 
+    String groovy;
+
+    boolean scriptOnly;
+
     Map<String, String> variables;
 }

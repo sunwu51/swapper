@@ -35,6 +35,11 @@ public class McpDispatcherTest {
         Assertions.assertTrue(tools.stream().map(it -> ((JSONObject) it).getString("name")).anyMatch("list_transformers"::equals));
         Assertions.assertTrue(tools.stream().map(it -> ((JSONObject) it).getString("name")).anyMatch("find_subclasses"::equals));
         Assertions.assertTrue(tools.stream().map(it -> ((JSONObject) it).getString("name")).anyMatch("list_classloaders"::equals));
+        for (String name : new String[]{"watch", "outer_watch"}) {
+            JSONObject props = findTool(tools, name).getJSONObject("inputSchema").getJSONObject("properties");
+            Assertions.assertEquals("string", props.getJSONObject("groovy").getString("type"));
+            Assertions.assertEquals("boolean", props.getJSONObject("scriptOnly").getString("type"));
+        }
         JSONObject watch = findTool(tools, "watch");
         Assertions.assertNotNull(watch);
         Assertions.assertTrue(watch.getString("description").contains("ognl"));
