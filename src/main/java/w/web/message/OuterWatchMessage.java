@@ -31,4 +31,9 @@ public class OuterWatchMessage extends ClassTargetMessage implements RequestMess
     String groovy;
 
     boolean scriptOnly;
+
+    /**
+     * Uninstall after this many logged hits. 0 uses the JVM default, see Global.getMaxHit().
+     */
+    int maxHit;
 }

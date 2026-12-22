@@ -40,6 +40,7 @@ public class WatchTransformer extends BaseClassTransformer {
         this.method = signature.substring(separator + 1);
         this.message = watchMessage;
         this.traceId = watchMessage.getId();
+        limitHits(watchMessage.getMaxHit());
         this.printFormat = watchMessage.getPrintFormat();
         this.minCost = watchMessage.getMinCost();
         this.depthForJson = watchMessage.getDepthForJson() <= 0 ? 3 : watchMessage.getDepthForJson();

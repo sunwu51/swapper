@@ -27,4 +27,9 @@ public class WatchMessage extends ClassTargetMessage implements RequestMessage {
     String groovy;
 
     boolean scriptOnly;
+
+    /**
+     * Uninstall after this many logged hits. 0 uses the JVM default, see Global.getMaxHit().
+     */
+    int maxHit;
 }

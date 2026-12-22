@@ -95,11 +95,12 @@ Call `tools/list` for the full schemas. Parameters in **bold** are required. Two
 
 | Tool | Purpose | Parameters |
 | --- | --- | --- |
-| `watch` | Log arguments, result, exception and cost of a method | **`signature`** (`pkg.Class#method`), `minCost` (ms), `printFormat` (1 toString, default; 2 JSON), `depthForJson` (default 3), `groovy`, `scriptOnly`, `logId`, `classLoaderHash` |
-| `outer_watch` | Log calls to an inner method made inside an outer method | **`signature`**, **`innerSignature`** (`*#method` matches any owner), `printFormat`, `depthForJson`, `includeNested` (default true), `printLvt` (capture local variables), `groovy`, `scriptOnly`, `logId`, `classLoaderHash` |
-| `trace` | Log the cost of each call made inside a method | **`signature`**, `minCost`, `ignoreZero`, `includeNested` (default true), `logId`, `classLoaderHash` |
+| `watch` | Log arguments, result, exception and cost of a method | **`signature`** (`pkg.Class#method`), `minCost` (ms), `printFormat` (1 toString, default; 2 JSON), `depthForJson` (default 3), `groovy`, `scriptOnly`, `maxHit`, `logId`, `classLoaderHash` |
+| `outer_watch` | Log calls to an inner method made inside an outer method | **`signature`**, **`innerSignature`** (`*#method` matches any owner), `printFormat`, `depthForJson`, `includeNested` (default true), `printLvt` (capture local variables), `groovy`, `scriptOnly`, `maxHit`, `logId`, `classLoaderHash` |
+| `trace` | Log the cost of each call made inside a method | **`signature`**, `minCost`, `ignoreZero`, `includeNested` (default true), `maxHit`, `logId`, `classLoaderHash` |
+| `monitor` | Count calls, exceptions, QPS and latency (min/avg/max, P50/P95/P99) of a method for a fixed time, then log one summary and uninstall | **`signature`**, `duration` (seconds, default 60, max 3600), `logId`, `classLoaderHash` |
 
-Hits are asynchronous. Read them with `read_logs`.
+Hits are asynchronous. Read them with `read_logs`. `watch`, `outer_watch` and `trace` uninstall themselves after `maxHit` hits. When omitted, the default is 100, or the value of `-DmaxHit` in the target JVM.
 
 ### Change
 

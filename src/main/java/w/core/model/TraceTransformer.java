@@ -60,6 +60,7 @@ public class TraceTransformer extends BaseClassTransformer {
         this.className = traceMessage.getSignature().split("#")[0];
         this.method = traceMessage.getSignature().split("#")[1];
         this.traceId = traceMessage.getId();
+        limitHits(traceMessage.getMaxHit());
         this.minCost = traceMessage.getMinCost();
         this.ignoreZero = traceMessage.isIgnoreZero();
         this.includeNested = traceMessage.isIncludeNested();
@@ -231,6 +232,13 @@ public class TraceTransformer extends BaseClassTransformer {
                 return new WAdviceAdapter(ASM9, mv, access, name, descriptor) {
                     private int startTimeVarIndex;
                     private int traceTokenVarIndex;
+                    private final Label startTry = new Label();
+                    private final Label endTry = new Label();
+                    // The call in progress, null between calls. A handler that finds it set knows which call threw,
+                    // so call sites need no handler of their own. Not allocated until the method is entered.
+                    private int pendingKeyIndex = -1;
+                    private int pendingStartIndex;
+                    private final Set<Label> handlers = new HashSet<>();
 
                     private int line;
                     @Override
@@ -249,14 +257,76 @@ public class TraceTransformer extends BaseClassTransformer {
                             traceTokenVarIndex = newLocal(Type.getType(Object.class));
                             mv.visitVarInsn(ASTORE, traceTokenVarIndex);
                         }
+                        pendingKeyIndex = newLocal(Type.getType(String.class));
+                        pendingStartIndex = newLocal(Type.LONG_TYPE);
+                        clearPending();
+                        mv.visitInsn(LCONST_0);
+                        mv.visitVarInsn(LSTORE, pendingStartIndex);
+                        mv.visitLabel(startTry);
                     }
+
+                    @Override
+                    public void visitTryCatchBlock(Label start, Label end, Label handler, String type) {
+                        super.visitTryCatchBlock(start, end, handler, type);
+                        handlers.add(handler);
+                    }
+
+                    @Override
+                    public void visitLabel(Label label) {
+                        super.visitLabel(label);
+                        if (pendingKeyIndex >= 0 && handlers.contains(label)) {
+                            recordPendingFailure();
+                            clearPending();
+                        }
+                    }
+
+                    private void clearPending() {
+                        mv.visitInsn(ACONST_NULL);
+                        // ASM derives handler frames from block entry states only, so the variable must have
+                        // the same type everywhere. A plain null here fails verification.
+                        mv.visitTypeInsn(CHECKCAST, "java/lang/String");
+                        mv.visitVarInsn(ASTORE, pendingKeyIndex);
+                    }
+
+                    private void recordPendingFailure() {
+                        mv.visitLdcInsn(uuid.toString());
+                        mv.visitVarInsn(ALOAD, pendingKeyIndex);
+                        mv.visitVarInsn(LLOAD, pendingStartIndex);
+                        mv.visitMethodInsn(INVOKESTATIC, "w/bridge/DiagnosticBridge",
+                                "traceSubCallFailed", "(Ljava/lang/String;Ljava/lang/String;J)V", false);
+                    }
+
                     @Override
                     protected void onMethodExit(int opcode) {
+                        // A throw may still be caught inside the method; only the outer handler sees real exits.
+                        if (opcode != ATHROW) {
+                            emitExit(false);
+                        }
+                    }
+
+                    @Override
+                    public void visitMaxs(int maxStack, int maxLocals) {
+                        // Without this, an exception from a callee would skip the exit and leave the context open.
+                        mv.visitLabel(endTry);
+                        recordPendingFailure();
+                        emitExit(true);
+                        mv.visitInsn(ATHROW);
+                        mv.visitTryCatchBlock(startTry, endTry, endTry, "java/lang/Throwable");
+                        super.visitMaxs(maxStack, maxLocals);
+                    }
+
+                    private void emitExit(boolean error) {
                         if (outerMethod) {
                             mv.visitVarInsn(ALOAD, traceTokenVarIndex);
                             mv.visitVarInsn(LLOAD, startTimeVarIndex);
                             mv.visitMethodInsn(INVOKESTATIC, "w/bridge/DiagnosticBridge",
                                     "traceExit", "(Ljava/lang/Object;J)V", false);
+                        } else if (error) {
+                            mv.visitLdcInsn(uuid.toString());
+                            mv.visitLdcInsn("line" + line + "," + currentClassName + "#" + name);
+                            mv.visitVarInsn(LLOAD, startTimeVarIndex);
+                            mv.visitMethodInsn(INVOKESTATIC, "w/bridge/DiagnosticBridge",
+                                    "traceSubCallFailed", "(Ljava/lang/String;Ljava/lang/String;J)V", false);
                         } else {
                             int localDurationIndex = asmCalculateCost(mv, startTimeVarIndex);
                             mv.visitLdcInsn(uuid.toString());
@@ -277,17 +347,27 @@ public class TraceTransformer extends BaseClassTransformer {
                             return;
                         }
 
+                        String key = "line" + line + "," + owner.replace("/", ".") + "#" + name;
+                        // Arguments of a super(...) or this(...) call are evaluated before the method is entered.
+                        boolean entered = pendingKeyIndex >= 0;
                         // long start = System.currentTimeMillis();
                         mv.visitMethodInsn(INVOKESTATIC, "java/lang/System", "currentTimeMillis", "()J", false);
-                        int localStart = newLocal(Type.LONG_TYPE);
+                        int localStart = entered ? pendingStartIndex : newLocal(Type.LONG_TYPE);
                         mv.visitVarInsn(LSTORE, localStart);
+                        if (entered) {
+                            mv.visitLdcInsn(key);
+                            mv.visitVarInsn(ASTORE, pendingKeyIndex);
+                        }
 
                         // execute original method
                         super.visitMethodInsn(opcodeAndSource, owner, name, descriptor, isInterface);
+                        if (entered) {
+                            clearPending();
+                        }
                         // long duration = System.currentTimeMillis() - start;
                         int localDurationIndex = asmCalculateCost(mv, localStart);
                         mv.visitLdcInsn(uuid.toString());
-                        mv.visitLdcInsn("line" + line + "," + owner.replace("/", ".") + "#" + name);
+                        mv.visitLdcInsn(key);
                         mv.visitVarInsn(LLOAD, localDurationIndex);
                         mv.visitMethodInsn(INVOKESTATIC, "w/bridge/DiagnosticBridge",
                                 "traceSubCall", "(Ljava/lang/String;Ljava/lang/String;J)V", false);
@@ -324,15 +404,18 @@ public class TraceTransformer extends BaseClassTransformer {
         }
     }
 
-    public static void subTrace(String uuid, String key, long duration) {
+    public static void subTrace(String uuid, String key, long duration, boolean failed) {
         TraceCtx ctx = traceCtx.get().get(uuid);
         if (ctx == null) {
             return;
         }
         Map<String, int[]> map = ctx.traceContent;
-        int[] arr = map.computeIfAbsent(key, k->new int[2]);
+        int[] arr = map.computeIfAbsent(key, k->new int[3]);
         arr[0] += (int) duration;
         arr[1] += 1;
+        if (failed) {
+            arr[2] += 1;
+        }
     }
 
 
@@ -355,8 +438,9 @@ public class TraceTransformer extends BaseClassTransformer {
                     sb.append(outerSig).append(", total cost:").append(cost).append("ms\n");
                     Map<String, int[]> map = ctx.traceContent;
                     map.forEach((k, v) -> {
-                        if (v[0] != 0 || !ignoreZero) {
-                            sb.append(">>").append(k).append(" hit:").append(v[1]).append("times, total cost:").append(v[0]).append("ms\n");
+                        if (v[0] != 0 || v[2] != 0 || !ignoreZero) {
+                            sb.append(">>").append(k).append(" hit:").append(v[1]).append("times, total cost:").append(v[0]).append("ms")
+                                    .append(v[2] == 0 ? "" : ", exception:" + v[2]).append("\n");
                         }
                     });
                     w.Global.info(sb);
@@ -407,6 +491,7 @@ public class TraceTransformer extends BaseClassTransformer {
 
     public static class TraceCtx {
         int stackDeep = 1;
+        // cost in ms, hits, hits that threw
         Map<String, int[]> traceContent = new LinkedHashMap<>();
     }
 }

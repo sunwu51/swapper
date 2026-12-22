@@ -22,6 +22,7 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
     private final Map<String, WatchConfig> watchConfigs = new ConcurrentHashMap<>();
     private final Map<String, OuterWatchConfig> outerConfigs = new ConcurrentHashMap<>();
     private final Map<String, TraceConfig> traceConfigs = new ConcurrentHashMap<>();
+    private final Map<String, MonitorStats> monitors = new ConcurrentHashMap<>();
     private final ThreadLocal<Map<String, TraceConfig>> activeTraceConfigs =
             ThreadLocal.withInitial(HashMap::new);
 
@@ -51,16 +52,22 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         traceConfigs.put(config.getId(), config);
     }
 
+    public void register(MonitorStats stats) {
+        monitors.put(stats.getId(), stats);
+    }
+
     public void unregister(String id) {
         watchConfigs.remove(id);
         outerConfigs.remove(id);
         traceConfigs.remove(id);
+        monitors.remove(id);
     }
 
     public boolean contains(String id) {
         return watchConfigs.containsKey(id)
                 || outerConfigs.containsKey(id)
-                || traceConfigs.containsKey(id);
+                || traceConfigs.containsKey(id)
+                || monitors.containsKey(id);
     }
 
     @Override
@@ -208,7 +215,12 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
 
     @Override
     public void traceSubCall(String id, String key, long duration) {
-        TraceTransformer.subTrace(id, key, duration);
+        TraceTransformer.subTrace(id, key, duration, false);
+    }
+
+    @Override
+    public void traceSubCallFailed(String id, String key, long start) {
+        TraceTransformer.subTrace(id, key, System.currentTimeMillis() - start, true);
     }
 
     @Override
@@ -229,6 +241,24 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
                     activeTraceConfigs.remove();
                 }
             }
+        }
+    }
+
+    @Override
+    public long monitorEnter(String id) {
+        MonitorStats stats = monitors.get(id);
+        return stats == null ? MonitorStats.NOT_RECORDED : stats.enter(System.nanoTime());
+    }
+
+    @Override
+    public void monitorExit(String id, long start, boolean error) {
+        if (start == MonitorStats.NOT_RECORDED) {
+            return;
+        }
+        long now = System.nanoTime();
+        MonitorStats stats = monitors.get(id);
+        if (stats != null) {
+            stats.exit(start, now, error);
         }
     }
 

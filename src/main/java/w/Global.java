@@ -94,8 +94,8 @@ public class Global {
     public static Map<String, Map<String, List<BaseClassTransformer>>> activeTransformers = new ConcurrentHashMap<>();
 
     /**
-     * Transformer hitCounter, for watch trace the transformer effects 50 times at most by default.
-     * Change the default value by environment variable $HIT_COUNT
+     * Transformer hitCounter, a watch, outer watch or trace is uninstalled after 100 hits by default.
+     * Change it per request with maxHit, or for the whole JVM with system property maxHit
      */
     public static Map<String, AtomicInteger> hitCounter = new ConcurrentHashMap<>();
 
@@ -738,14 +738,16 @@ public class Global {
     }
 
     public static synchronized void checkCountAndUnload(String uuid) {
-        boolean active = transformers.stream()
-                .anyMatch(transformer -> transformer.getUuid().toString().equals(uuid));
-        if (!active) {
+        BaseClassTransformer active = transformers.stream()
+                .filter(transformer -> transformer.getUuid().toString().equals(uuid))
+                .findFirst().orElse(null);
+        if (active == null) {
             hitCounter.remove(uuid);
             return;
         }
-        if (hitCounter.computeIfAbsent(uuid, k -> new AtomicInteger()).incrementAndGet() >= getMaxHit()) {
-            info("Watch or trace hit counter exceeded maximum, deleted");
+        int limit = active.getMaxHit() > 0 ? active.getMaxHit() : getMaxHit();
+        if (hitCounter.computeIfAbsent(uuid, k -> new AtomicInteger()).incrementAndGet() >= limit) {
+            info("Watch or trace reached its hit limit " + limit + ", deleted");
             deleteTransformer(UUID.fromString(uuid));
         }
     }

@@ -32,5 +32,11 @@ public interface DiagnosticListener {
 
     void traceSubCall(String id, String key, long duration);
 
+    void traceSubCallFailed(String id, String key, long start);
+
     void traceExit(Object token, long start);
+
+    long monitorEnter(String id);
+
+    void monitorExit(String id, long start, boolean error);
 }

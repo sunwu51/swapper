@@ -6,7 +6,7 @@ usage() {
 Usage: swapper.sh [option] [jsonParam]
 
 Options:
-  --tools --watch --outer-watch --trace --logs --decompile
+  --tools --watch --outer-watch --trace --monitor --logs --decompile
   --find-subclasses --list-classloaders --list --eval --groovy-library --exec --change-body
   --change-result --replace-class --delete --reset
 
@@ -28,6 +28,7 @@ case "$option" in
   --watch) method="tools/call"; tool="watch" ;;
   --outer-watch) method="tools/call"; tool="outer_watch" ;;
   --trace) method="tools/call"; tool="trace" ;;
+  --monitor) method="tools/call"; tool="monitor" ;;
   --logs) method="tools/call"; tool="read_logs" ;;
   --decompile) method="tools/call"; tool="decompile" ;;
   --find-subclasses) method="tools/call"; tool="find_subclasses" ;;
