@@ -28,6 +28,7 @@ import org.objectweb.asm.tree.TryCatchBlockNode;
 import org.objectweb.asm.tree.VarInsnNode;
 import w.Global;
 import w.core.asm.GroovyChangeCode;
+import w.core.asm.PendingStack;
 import w.core.compiler.WCompiler;
 import w.util.IOUtils;
 import w.core.constant.Codes;
@@ -463,6 +464,10 @@ public class ChangeResultTransformer extends ChangeTransformer {
             return true;
         }
         MethodNode replacementNode = getReplacementMethodNode(methodInsn.getOpcode() == INVOKESTATIC, methodInsn.owner, methodInsn.desc);
+        // exception handlers clear the operand stack, so values below the call must be saved around the body
+        Map<AbstractInsnNode, PendingStack> pendingStacks = replacementNode.tryCatchBlocks.isEmpty()
+                ? Collections.emptyMap()
+                : PendingStack.analyze(classNode, outerNode, this::matchesInnerCall);
         // replace the innerMethod with the replacement
         InsnList list = new InsnList();
         int curMaxLocals = outerNode.maxLocals;
@@ -477,6 +482,9 @@ public class ChangeResultTransformer extends ChangeTransformer {
                     recordEnhancedCall(outerNode, mnode, currentLine);
                     int[] indexes = transArgsToVars(replacementNode.desc, curMaxLocals, list);
                     int resVarIndex = indexes[indexes.length - 1];
+                    PendingStack pendingStack = pendingStacks.getOrDefault(mnode, PendingStack.empty());
+                    int pendingVarIndex = curMaxLocals + replacementNode.maxLocals;
+                    pendingStack.save(list, pendingVarIndex);
                     Map<LabelNode, LabelNode> labels = new HashMap<>();
                     // clone all labels
                     for (AbstractInsnNode repInsn : replacementNode.instructions) {
@@ -526,21 +534,22 @@ public class ChangeResultTransformer extends ChangeTransformer {
                         list.add(repInsn.clone(labels));
                     }
                     list.add(endLabel);
+                    pendingStack.restore(list, pendingVarIndex);
                     // push the result to stack
                     Type resType = Type.getReturnType(mnode.desc);
                     list.add(loadVar(resType, resVarIndex));
                     // update maxLocals for the next inline process
-                    curMaxLocals +=  replacementNode.maxLocals;
-                    // add try-catch
-                    replacementNode.tryCatchBlocks.stream().map(it -> new TryCatchBlockNode(
-                            labels.get(it.start), labels.get(it.end), labels.get(it.handler),
-                            it.type
-                    )).forEach(b -> {
-                        if (outerNode.tryCatchBlocks == null) {
-                            outerNode.tryCatchBlocks = new ArrayList<>();
-                        }
-                        outerNode.tryCatchBlocks.add(b);
-                    });
+                    curMaxLocals += replacementNode.maxLocals + pendingStack.size();
+                    // The JVM uses the first matching handler, so the inlined (innermost) ones must
+                    // precede the outer method's own handlers while keeping their relative order.
+                    List<TryCatchBlockNode> inlinedBlocks = replacementNode.tryCatchBlocks.stream()
+                            .map(it -> new TryCatchBlockNode(
+                                    labels.get(it.start), labels.get(it.end), labels.get(it.handler), it.type))
+                            .collect(Collectors.toList());
+                    if (outerNode.tryCatchBlocks == null) {
+                        outerNode.tryCatchBlocks = new ArrayList<>();
+                    }
+                    outerNode.tryCatchBlocks.addAll(0, inlinedBlocks);
                     continue;
                 }
             }
