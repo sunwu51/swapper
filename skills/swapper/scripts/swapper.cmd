@@ -13,6 +13,7 @@ if "%OPTION%"=="--logs" set "TOOL=read_logs"
 if "%OPTION%"=="--decompile" set "TOOL=decompile"
 if "%OPTION%"=="--find-subclasses" set "TOOL=find_subclasses"
 if "%OPTION%"=="--list-classloaders" set "TOOL=list_classloaders"
+if "%OPTION%"=="--groovy-library" set "TOOL=groovy_library"
 if "%OPTION%"=="--list" set "TOOL=list_transformers"
 if "%OPTION%"=="--eval" set "TOOL=eval"
 if "%OPTION%"=="--exec" set "TOOL=exec"
@@ -28,6 +29,7 @@ if "%OPTION%"=="--exec" goto confirm
 if "%OPTION%"=="--change-body" goto confirm
 if "%OPTION%"=="--change-result" goto confirm
 if "%OPTION%"=="--replace-class" goto confirm
+if "%OPTION%"=="--groovy-library" goto confirm
 goto call
 :confirm
 if /I "%SWAPPER_CONFIRM%"=="YES" goto call

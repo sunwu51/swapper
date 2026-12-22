@@ -2,6 +2,7 @@ package w.core;
 
 import lombok.Data;
 import w.Global;
+import w.core.asm.Tool;
 import w.util.JarInJarClassLoader;
 import w.util.SpringUtils;
 
@@ -14,6 +15,9 @@ import java.net.URLClassLoader;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.IdentityHashMap;
+import java.util.HashMap;
+import javax.script.ScriptEngine;
+import javax.script.ScriptContext;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -37,13 +41,33 @@ public class GroovyBundle {
         if (script.startsWith("!")) {
             return executeCmd(Arrays.asList(script.substring(1).split(" ")));
         }
+        GroovyLibraries.prepare(targetClassLoader);
         EngineContext context = engineContext(targetClassLoader);
         synchronized (context) {
             Thread thread = Thread.currentThread();
             ClassLoader original = thread.getContextClassLoader();
             try {
                 thread.setContextClassLoader(context.classLoader);
-                return context.evalMethod.invoke(context.engine, script);
+                Map<String, Object> engineBindings = ((ScriptEngine) context.engine).getBindings(ScriptContext.ENGINE_SCOPE);
+                Map<String, Object> values = new HashMap<>(engineBindings);
+                values.put("ctx", SpringUtils.getSpringBootApplicationContext());
+                Map<String,String> mdc = Tool.getMdcContextMap(Tool.resolveMdcReader(targetClassLoader));
+                values.put("mdc", mdc == null ? new HashMap<String,String>() : mdc);
+                GroovyLibraries.Invocation libraries = GroovyLibraries.invocation(targetClassLoader, values);
+                libraries.bindAll();
+                Map<String, Object> saved = new HashMap<>();
+                for (String namespace : libraries.instances.keySet()) {
+                    if (engineBindings.containsKey(namespace)) saved.put(namespace, engineBindings.get(namespace));
+                    engineBindings.put(namespace, values.get(namespace));
+                }
+                try {
+                    return context.evalMethod.invoke(context.engine, script);
+                } finally {
+                    for (String namespace : libraries.instances.keySet()) {
+                        if (saved.containsKey(namespace)) engineBindings.put(namespace, saved.get(namespace));
+                        else engineBindings.remove(namespace);
+                    }
+                }
             } finally {
                 thread.setContextClassLoader(original);
             }

@@ -30,6 +30,44 @@ public class McpDispatcherTest {
     }
 
     @Test
+    void groovyLibraryManagementRoundTrip() throws Exception {
+        JSONObject draft = new JSONObject();
+        draft.put("namespace", "mcpLibrary");
+        draft.put("source", "def add(a,b){a+b}; def field(){42}");
+        JSONArray fields = JSON.parseArray("[{\"id\":\"mcpLibrary.field\",\"label\":\"Field\",\"method\":\"field\"}]");
+        draft.put("fields", fields);
+        try {
+            draft.put("action","validate");
+            Assertions.assertTrue(libraryCall(draft).getBooleanValue("success"));
+            draft.put("action","run");
+            draft.put("function","add");
+            draft.put("args", JSON.parseArray("[3,4]"));
+            Assertions.assertEquals("7",libraryCall(draft).getJSONObject("data").getString("value"));
+            draft.put("action","publish");
+            Assertions.assertTrue(libraryCall(draft).getBooleanValue("success"));
+            draft.put("action","list");
+            Assertions.assertTrue(libraryCall(draft).getJSONArray("data").stream()
+                    .anyMatch(item -> "mcpLibrary".equals(((JSONObject)item).getString("namespace"))));
+        } finally {
+            draft.put("action","unload");
+            libraryCall(draft);
+        }
+    }
+
+    private JSONObject libraryCall(JSONObject args) throws Exception {
+        JSONObject request = new JSONObject();
+        request.put("jsonrpc","2.0");
+        request.put("id","library-test");
+        request.put("method","tools/call");
+        JSONObject params = new JSONObject();
+        params.put("name","groovy_library");
+        params.put("arguments",args);
+        request.put("params",params);
+        return JSON.parseObject(globalJson(dispatcher.dispatch(request.toJSONString())))
+                .getJSONObject("result").getJSONObject("structuredContent");
+    }
+
+    @Test
     public void initializeShouldReturnToolsCapability() throws Exception {
         JSONObject response = JSON.parseObject(globalJson(dispatcher.dispatch("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}")));
 
@@ -53,6 +91,7 @@ public class McpDispatcherTest {
             JSONObject props = findTool(tools, name).getJSONObject("inputSchema").getJSONObject("properties");
             Assertions.assertEquals("string", props.getJSONObject("groovy").getString("type"));
             Assertions.assertEquals("boolean", props.getJSONObject("scriptOnly").getString("type"));
+            Assertions.assertEquals("array", props.getJSONObject("libraryFields").getString("type"));
             Assertions.assertFalse(props.containsKey("ognl"));
             Assertions.assertFalse(props.containsKey("variables"));
             Assertions.assertFalse(findTool(tools, name).getString("description").contains("ognl"));

@@ -49,7 +49,7 @@ public class WatchTransformer extends BaseClassTransformer {
         String shortSignature = className.substring(className.lastIndexOf('.') + 1) + "#" + method;
         return new WatchConfig(uuid.toString(), traceId, shortSignature, printFormat,
                 minCost, depthForJson,
-                WatchScript.compile(message.getGroovy(), message.isScriptOnly(), getTargetClassLoader()));
+                WatchScript.compile(message.getGroovy(), message.isScriptOnly(), getTargetClassLoader(), message.getLibraryFields()));
     }
 
     @Override

@@ -119,6 +119,49 @@ values follow `printFormat` and `depthForJson`. Returning null logs null.
 Returning `skip()` suppresses the hit log but still consumes one hit. Watch
 callbacks triggered by a running script on the same thread are suppressed.
 
+## Manage Groovy function libraries
+
+Use the Web UI Library tab, TUI GroovyLibrary action, or the MCP
+`groovy_library` tool. The registry lives in the current target JVM's memory;
+export the draft JSON for later import. The source file contains Groovy method
+definitions, not a script body to execute automatically. Only use trusted code.
+Validate compiles against the chosen classloader without invoking functions.
+Groovy compilation is not a security sandbox (compiler extensions may execute code).
+
+Example tool arguments to validate or publish a draft (change `action`):
+
+```json
+{"action":"publish","namespace":"demo","source":"def add(a,b) { a+b }; def threadName() { Thread.currentThread().name }","fields":[{"id":"demo.threadName","label":"Thread name","group":"Runtime","method":"threadName","requires":[]}]}
+```
+
+Use action `run` with the same draft plus `function: "add", args: [2,3]`.
+The result includes value (safe text), type and elapsedMs; compilation/runtime
+errors include an exception stack. Run is explicit and may have side effects.
+The HTTP request thread is not the observed business thread.
+Use `list` to retrieve sources, versions, available methods and fields for the
+selected classloader; `disable`, `enable`, and `unload` take the namespace.
+`classLoaderHash` follows the same rules as Eval. Reload with `publish`; the old
+version stays active if a previously working classloader cannot compile the
+new one. Already-started script invocations keep their version. The current
+version of the module is passed into each new Eval, Watch or Groovy replacement
+binding, without carrying per-invocation Script state forward.
+
+In an Eval or Watch script, call `demo.add(2,3)`. The optional
+`libraryFields: ["demo.threadName"]` field on a Watch or OuterWatch appends the
+selected zero-argument functions' results; the Groovy body is optional when
+scriptOnly is false. Null means omit that field; execution or dependency errors
+are reported per field. Unselected optional functions are not called unless the
+user explicitly invokes them from their script. Ordinary functions do not need
+metadata. Module identifiers cannot shadow reserved invocation variables.
+
+Ready-to-import examples are under `examples/groovy-libraries`: Demo, OTEL
+(`Span.current()` from the target's OpenTelemetry API) and HTTP request
+(`RequestContextHolder` from the target's Spring Web). The latter two require
+the relevant target dependencies; a draft Run may return null because there
+is no active span/request on the management thread. Observe a real application
+hit to verify its context. In the Web UI choose an example, Validate, then
+Publish; select the optional fields on the Watch form.
+
 ## Use Groovy for replacements
 
 For `--change-body` and `--change-result` use `mode: 2` with a plain Groovy
@@ -186,7 +229,7 @@ skills/swapper/scripts/swapper.sh --logs '{"logId":"bean-001","timeoutMs":1000}'
 `--change-body`, `--change-result`, `--replace-class`, `--exec`, and `--eval`
 can change runtime behavior or execute code. Before any of them, explain the
 exact effect and ask the user to confirm. After confirmation, prefix the call
-with `SWAPPER_CONFIRM=YES`; the script rejects a write operation otherwise.
+with `SWAPPER_CONFIRM=YES`; the script rejects a write operation otherwise. The library wrapper `--groovy-library` also requires this flag because its actions may compile, execute or modify registered code.
 
 When debugging ends, always clean up active instrumentation, even when the
 investigation did not modify behavior:

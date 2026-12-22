@@ -5,6 +5,7 @@ import com.alibaba.fastjson2.JSONObject;
 import w.Global;
 import w.core.ExecBundle;
 import w.core.GroovyBundle;
+import w.core.GroovyLibraries;
 import w.core.Swapper;
 import w.core.ClassTargetResolver;
 import w.core.model.SwapResult;
@@ -98,6 +99,7 @@ public class McpDispatcher {
         tools.add(tool("list_classloaders", "List ClassLoaders in the host JVM. With className, returns every loaded Class object matching that name. Without className, returns every current ClassLoader with its identity hash and loaded-class counts. Pass a returned classLoaderHash to any class-targeting transformation when duplicate class names exist."));
         tools.add(tool("exec", "Compile, hot-swap, and invoke the built-in w.Exec class inside the host JVM. Use classLoaderHash to compile and run against one specific target ClassLoader; when omitted, the current Global.getClassLoader() is used. Use this for imperative diagnostic code that can call agent APIs such as Global.info, SpringUtils, or OGNL helpers. This tool is effectively void: the synchronous result is only success/failure such as 'exec success'. Any diagnostic output from the executed code should be written with Global.info/Global.error and consumed from /log."));
         tools.add(tool("eval", "Evaluate Groovy code in an interactive host-JVM context using a selected target ClassLoader. Use classLoaderHash to select it; when omitted, the current Global.getClassLoader() is used. Agent APIs such as w.Global and w.util.SpringUtils remain visible even when the target ClassLoader is isolated. Each target ClassLoader has an isolated Groovy engine and interactive binding, so variables persist across eval calls for the same loader but are not shared with other loaders. If the current process is a Spring application and its ApplicationContext has been detected, the built-in variable ctx is that Spring ApplicationContext, so agents can call ctx.getBean(SomeClass.class) or ctx.getBean(\"beanName\"). Prefix the body with '!' to run a shell command instead of Groovy. The synchronous result returns a safe string representation of the expression result; complex host objects are not serialized as JSON. The same result is also logged to /log."));
+        tools.add(tool("groovy_library", "Manage trusted Groovy helper modules in the target JVM. Actions: list, validate, run, publish, enable, disable, unload. Validate compiles without running functions. Run explicitly executes a draft function; runtime thread context may differ from a Watch hit. Publish atomically replaces a module after successful compilation. Use registered namespaces in Eval, Watch and Groovy replacements."));
         tools.add(tool("read_logs", "Read recent JVMByteSwapTool logs captured inside the host JVM. Use this after installing asynchronous diagnostics such as watch, outer_watch, trace, exec, reset, or decompile to retrieve runtime output that was not part of the original tool response. The required logId argument is the same logId you passed in the previous diagnostic tool's arguments, for example the logId supplied to watch. Logs are filtered by this logId to avoid returning unrelated host JVM noise. Pass logId='*' only when you intentionally want all recent logs. When timeoutMs is greater than 0, this call waits briefly for matching future logs, which lets an agent call watch and then wait for the method-hit logs produced when the application later handles traffic."));
         tools.add(tool("delete_transformer", "Remove one installed transformer from the host JVM by UUID and retransform affected classes to roll back that transformer. Use list_transformers first when the UUID is unknown. The synchronous result reports delete success or the failure reason."));
         tools.add(tool("reset", "Remove all installed JVMByteSwapTool transformers from the host JVM and retransform affected classes to roll back instrumentation. This is a broad cleanup operation. The synchronous result reports reset success/failure, and cleanup progress/errors are also written to /log."));
@@ -129,6 +131,7 @@ public class McpDispatcher {
                 add(properties, "depthForJson", integerProp("Maximum JSON serialization depth when printFormat is 2. Defaults to 3 when omitted or non-positive."));
                 add(properties, "groovy", stringProp("Optional Groovy script. Runs on the application thread at exit with target, args, result, error, cost (ms), ctx (detected Spring context or null) and mdc (thread snapshot or empty map). Return skip() to suppress a hit. Use trusted read-only scripts."));
                 add(properties, "scriptOnly", booleanProp("Requires groovy when true. Print only the result without the groovy: prefix. In both modes String and GString are raw text, other values follow printFormat. Defaults to false."));
+                add(properties, "libraryFields", arrayProp("Selected registered optional field IDs, evaluated at each Watch hit"));
                 required.add("signature");
                 break;
             case "list_classloaders":
@@ -145,6 +148,7 @@ public class McpDispatcher {
                 add(properties, "printLvt", booleanProp("Defaults to false. When true and LocalVariableTable debug information is available, capture the local variables in scope at the matched inner call and expose them as locals in Groovy. Append lvt to default output unless scriptOnly is enabled."));
                 add(properties, "groovy", stringProp("Optional Groovy script. Runs on the application thread at exit with target, args, result, error, cost (ms), ctx (detected Spring context or null) and mdc (thread snapshot or empty map). Outer watch uses the enclosing target, inner args/result/error and call-site line. Only printLvt=true binds locals (call-site values or an empty map), even with scriptOnly. Return skip() to suppress a hit. Use trusted read-only scripts."));
                 add(properties, "scriptOnly", booleanProp("Requires groovy when true. Print only the result without the groovy: prefix. In both modes String and GString are raw text, other values follow printFormat. Defaults to false."));
+                add(properties, "libraryFields", arrayProp("Selected registered optional field IDs, evaluated at each OuterWatch hit"));
                 required.add("signature");
                 required.add("innerSignature");
                 break;
@@ -212,6 +216,29 @@ public class McpDispatcher {
                 addExecutionClassLoaderHash(properties);
                 add(properties, "body", stringProp("Groovy expression or statement to evaluate in the host JVM. If this is a detected Spring application, ctx is the live Spring ApplicationContext. Eval uses one interactive binding per selected ClassLoader, so variables assigned in one eval call remain available to later eval calls using the same classLoaderHash but not other loaders. Prefix with ! to run a shell command instead of Groovy."));
                 required.add("body");
+                break;
+            case "groovy_library":
+                addExecutionClassLoaderHash(properties);
+                add(properties, "action", stringProp("list, validate, run, publish, enable, disable, unload"));
+                add(properties, "namespace", stringProp("Module name, e.g. otel"));
+                add(properties, "source", stringProp("Trusted Groovy function definitions, required for validate/run/publish"));
+                Map<String, Object> fields = prop("array", "Optional zero-argument Watch fields");
+                Map<String, Object> field = objectSchema();
+                Map<String, Object> fieldProps = new LinkedHashMap<>();
+                add(fieldProps, "id", stringProp("Stable namespace-prefixed ID"));
+                add(fieldProps, "label", stringProp("Display label"));
+                add(fieldProps, "group", stringProp("Display group"));
+                add(fieldProps, "method", stringProp("Declared zero-argument function name"));
+                add(fieldProps, "requires", arrayProp("Required target classes"));
+                field.put("properties", fieldProps);
+                field.put("required", java.util.Arrays.asList("id", "method"));
+                fields.put("items", field);
+                add(properties, "fields", fields);
+                add(properties, "function", stringProp("Declared function to explicitly run"));
+                Map<String, Object> arguments = prop("array", "JSON arguments for the function");
+                arguments.put("items", new LinkedHashMap<>());
+                add(properties, "args", arguments);
+                required.add("action");
                 break;
             case "read_logs":
                 add(properties, "logId", stringProp("Required log correlation id. Use the same logId that was passed in the previous watch, trace, outer_watch, exec, eval, decompile, or swap tool arguments. Pass * only when you intentionally want all recent logs."));
@@ -346,6 +373,8 @@ public class McpDispatcher {
                 return exec(args.toJavaObject(ExecMessage.class), traceId);
             case "eval":
                 return eval(args.toJavaObject(EvalMessage.class), traceId);
+            case "groovy_library":
+                return groovyLibrary(args);
             case "read_logs":
                 return readLogs(args);
             case "delete_transformer":
@@ -408,6 +437,35 @@ public class McpDispatcher {
             return toolResult(true, data.isEmpty() ? "class not loaded" : "classloaders found", data);
         } catch (Throwable e) {
             return toolResult(false, e.getMessage(), null);
+        }
+    }
+
+    private Map<String, Object> groovyLibrary(JSONObject args) {
+        ClassLoaderSelection selection = selectClassLoader(args.getString("classLoaderHash"));
+        if (!selection.success) return toolResult(false, selection.error, selection.candidates);
+        try {
+            String action = args.getString("action");
+            String namespace = args.getString("namespace");
+            String source = args.getString("source");
+            List<GroovyLibraries.Field> fields = args.getJSONArray("fields") == null
+                    ? java.util.Collections.emptyList() : args.getJSONArray("fields").toJavaList(GroovyLibraries.Field.class);
+            ClassLoader loader = selection.classLoader;
+            Object data;
+            switch (action == null ? "" : action) {
+                case "list": data = GroovyLibraries.list(loader); break;
+                case "validate": data = GroovyLibraries.validate(namespace, source, fields, loader); break;
+                case "run": data = GroovyLibraries.run(namespace, source, fields, args.getString("function"), args.getJSONArray("args"), loader); break;
+                case "publish": data = GroovyLibraries.publish(namespace, source, fields, loader); break;
+                case "enable": data = GroovyLibraries.enable(namespace, loader); break;
+                case "disable": GroovyLibraries.disable(namespace); data = GroovyLibraries.list(loader); break;
+                case "unload": GroovyLibraries.unload(namespace); data = GroovyLibraries.list(loader); break;
+                default: return toolResult(false, "Unknown library action: " + action, null);
+            }
+            return toolResult(true, "library " + action + " success", data);
+        } catch (Throwable e) {
+            java.io.StringWriter stack = new java.io.StringWriter();
+            e.printStackTrace(new java.io.PrintWriter(stack));
+            return toolResult(false, e.toString(), stack.toString());
         }
     }
 

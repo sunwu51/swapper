@@ -123,6 +123,40 @@ public class WatchTest {
     }
 
     @Test
+    public void watchLibraryFieldsRunOnCallerThreadWithoutScript() throws Exception {
+        String logId = "library-watch-" + System.nanoTime();
+        GroovyLibraries.Field thread = new GroovyLibraries.Field();
+        thread.id = "watchHelpers.thread";
+        thread.method = "threadName";
+        GroovyLibraries.Field unused = new GroovyLibraries.Field();
+        unused.id = "watchHelpers.unused";
+        unused.method = "unused";
+        GroovyLibraries.publish("watchHelpers",
+                "def threadName(){w.Global.stash('library-thread',Thread.currentThread().name); return Thread.currentThread().name};"
+                + "def unused(){w.Global.stash('library-unused',true)}",
+                Arrays.asList(thread,unused), WatchTarget.class.getClassLoader());
+        try {
+            WatchMessage msg = new WatchMessage();
+            msg.setSignature("w.core.WatchTarget#doubleMethodWithParams");
+            msg.setId(logId);
+            msg.setLibraryFields(java.util.Collections.singletonList(thread.id));
+            Assertions.assertTrue(swapper.swap(msg).isSuccess());
+            long since = System.currentTimeMillis();
+            Thread caller = new Thread(() -> target.doubleMethodWithParams(0.25), "library-test-caller");
+            caller.start();
+            caller.join(5000);
+            Assertions.assertFalse(caller.isAlive());
+            Assertions.assertEquals("library-test-caller", Global.stash("library-thread"));
+            Assertions.assertNull(Global.stash("library-unused"));
+            Assertions.assertTrue(Global.readLogs(logId, since, 20, 0).stream()
+                    .map(log -> String.valueOf(log.get("content")))
+                    .anyMatch(content -> content.contains("fields:") && content.contains("library-test-caller")));
+        } finally {
+            GroovyLibraries.unload("watchHelpers");
+        }
+    }
+
+    @Test
     public void watchShouldExposeGroovyArgumentsAndResult() {
         WatchMessage msg = new WatchMessage();
         msg.setSignature("w.core.WatchTarget#doubleMethodWithParams");

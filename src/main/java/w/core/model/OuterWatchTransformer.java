@@ -100,7 +100,7 @@ public class OuterWatchTransformer extends BaseClassTransformer {
                 + "#" + innerMethod;
         return new OuterWatchConfig(uuid.toString(), traceId, shortSignature, printFormat,
                 depthForJson, printLvt,
-                WatchScript.compile(message.getGroovy(), message.isScriptOnly(), getTargetClassLoader()));
+                WatchScript.compile(message.getGroovy(), message.isScriptOnly(), getTargetClassLoader(), message.getLibraryFields()));
     }
 
     @Override

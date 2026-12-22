@@ -1,6 +1,6 @@
 # Swapper 开发计划
 
-第 1 项已接入 Watch、OuterWatch、ChangeBody 和 ChangeResult。其余三项尚未开始。示例中的脚本 API 和输出格式用于说明预期行为，具体名称在实现时确定。
+第 1 项已接入 Watch、OuterWatch、ChangeBody 和 ChangeResult。第 2 项函数库已实现注册、校验、试运行、热更新和可选字段；真实 OTEL / Spring 应用验收仍待完成。第 3、4 项尚未开始。示例中的脚本 API 和输出格式用于说明预期行为，具体名称在实现时确定。
 
 | 顺序 | 功能 | 首版验收目标 |
 | --- | --- | --- |
@@ -50,9 +50,11 @@ return [orderId: args[0].id, costMs: cost, error: error?.message]
 
 把项目常用的辅助函数保存成 Groovy 文件。主动执行、Watch 和 OuterWatch 共享函数定义，各次执行使用自己的调用上下文。
 
-- [ ] 支持编辑、编译、加载、重载和卸载。按目标加载器解析业务依赖。新版本编译失败时保留旧版，切换时允许正在执行的调用使用旧版完成。
-- [ ] 先用 `otel.traceId()` 和 `otel.current()` 验证函数复用，确认使用目标应用的 OTEL API，并在实际命中的线程读取当前 Span。
-- [ ] 普通函数供脚本调用。显式标记为可选字段的无参函数才出现在勾选列表中。元数据包含稳定标识、显示名、分组和依赖类。首版不要求打包 Java SPI JAR。
+- [x] 支持编辑、编译、加载、重载和卸载。按目标加载器解析业务依赖。新版本编译失败时保留旧版，切换时允许正在执行的调用使用旧版完成。
+- [ ] 在真实 OTEL 应用验收 `otel.traceId()` 和 `otel.current()`。已提供示例，隔离 ClassLoader 和线程上下文测试通过（模拟 OTEL API），尚未接入真实业务应用。
+- [x] 普通函数供脚本调用。显式标记为可选字段的无参函数才出现在勾选列表中。元数据包含稳定标识、显示名、分组和依赖类。首版不要求打包 Java SPI JAR。
+
+首版通过 Web UI Library、TUI GroovyLibrary 和 MCP `groovy_library` 管理。模块在目标 JVM 内存注册，源码及元数据可导入导出；示例位于 `examples/groovy-libraries`。命名空间可在 Eval、Watch、OuterWatch、Groovy ChangeBody/ChangeResult 中调用。Watch 可通过 `libraryFields` 选择输出字段。
 
 ### 如何判断 HTTP Request 是否存在
 
@@ -62,7 +64,8 @@ return [orderId: args[0].id, costMs: cost, error: error?.message]
 | 选择目标应用时 | 目标加载器能否解析所需 Spring Web 类 | 缺依赖时禁用并显示原因 |
 | 每次命中时 | 当前线程的 RequestAttributes 是否为 ServletRequestAttributes | 有请求时输出方法和 URI，无请求时省略字段 |
 
-- [ ] 用同一个方法分别由 HTTP 请求和定时任务触发，验证后者不会读到前者的请求。未勾选的函数不执行。区分上下文不存在与函数执行失败，单个字段失败不影响其他输出。
+- [x] 用模拟 HTTP 请求上下文与无请求线程验证隔离；未勾选函数不执行；空值省略，单个字段失败不影响其他输出。
+- [ ] 在真实 Spring Web 应用中用同一个方法分别由 HTTP 请求和定时任务触发，进行验收。
 
 ## 3. Branch Trace 条件分支追踪
 

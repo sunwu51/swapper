@@ -1,0 +1,13 @@
+{
+  "namespace": "demo",
+  "source": "def add(a, b) { a + b }\ndef threadName() { Thread.currentThread().name }\n",
+  "fields": [
+    {
+      "id": "demo.threadName",
+      "label": "Thread name",
+      "group": "Runtime",
+      "method": "threadName",
+      "requires": []
+    }
+  ]
+}

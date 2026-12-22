@@ -6,6 +6,10 @@ import w.util.SpringUtils;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.List;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -15,6 +19,8 @@ final class GroovyScript {
     private final Constructor<?> script;
     private final Constructor<?> closure;
     private final Method run;
+    private final ClassLoader targetLoader;
+    private final Method invokeMethod;
     private final Class<?> gStringClass;
     private final Method cast;
     private final Method mdcReader;
@@ -25,6 +31,15 @@ final class GroovyScript {
 
     /** A null className keeps Groovy's generated script name. */
     static GroovyScript compile(String source, ClassLoader target, String className) throws Exception {
+        GroovyLibraries.prepare(target);
+        return compileInternal(source, target, className);
+    }
+
+    static GroovyScript compileModule(String source, ClassLoader target) throws Exception {
+        return compileInternal(source, target, null);
+    }
+
+    private static GroovyScript compileInternal(String source, ClassLoader target, String className) throws Exception {
         if (source == null || source.trim().isEmpty()) {
             throw new IllegalArgumentException("Groovy body is required");
         }
@@ -44,6 +59,7 @@ final class GroovyScript {
     // The packaged agent keeps Groovy inside W-INF/lib, invisible to the agent loader.
     private GroovyScript(String source, ClassLoader loader, ClassLoader targetLoader, String className)
             throws Exception {
+        this.targetLoader = targetLoader;
         this.mdcReader = Tool.resolveMdcReader(targetLoader);
         cast = loader.loadClass("org.codehaus.groovy.runtime.typehandling.DefaultTypeTransformation")
                 .getMethod("castToType", Object.class, Class.class);
@@ -65,6 +81,7 @@ final class GroovyScript {
         closure = loader.loadClass("org.codehaus.groovy.runtime.MethodClosure")
                 .getConstructor(Object.class, String.class);
         run = base.getMethod("run");
+        invokeMethod = base.getMethod("invokeMethod", String.class, Object.class);
     }
 
     boolean isTextResult(Object value) {
@@ -85,11 +102,58 @@ final class GroovyScript {
         return values;
     }
 
+    Object newInstance(Map<String, Object> values) throws ReflectiveOperationException {
+        return script.newInstance(binding.newInstance(values));
+    }
+
+    private boolean isFunction(Method method) {
+        String name = method.getName();
+        return Modifier.isPublic(method.getModifiers()) && !Modifier.isStatic(method.getModifiers())
+                && !method.isSynthetic() && !name.equals("run") && !name.equals("main")
+                && !name.startsWith("$") && !name.equals("getMetaClass") && !name.equals("setMetaClass");
+    }
+
+    boolean hasFunction(String name, int argc) {
+        for (Method method : script.getDeclaringClass().getDeclaredMethods()) {
+            if (isFunction(method) && method.getName().equals(name)
+                    && (argc < 0 || method.getParameterCount() == argc)) return true;
+        }
+        return false;
+    }
+
+    List<String> functions() {
+        List<String> names = new ArrayList<>();
+        for (Method method : script.getDeclaringClass().getDeclaredMethods()) {
+            if (isFunction(method) && !names.contains(method.getName())) names.add(method.getName());
+        }
+        Collections.sort(names);
+        return names;
+    }
+
+    Object invokeFunction(Object module, String method, Object[] args) throws Throwable {
+        try {
+            return invokeMethod.invoke(module, method, args);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
+    }
+
     Object execute(Map<String, Object> values, Class<?> returnType) throws Throwable {
         Thread thread = Thread.currentThread();
         ClassLoader original = thread.getContextClassLoader();
         try {
-            Object value = run.invoke(script.newInstance(binding.newInstance(values)));
+            GroovyLibraries.invocation(targetLoader, values).bindAll();
+            return executeRaw(values, returnType);
+        } finally {
+            if (thread.getContextClassLoader() != original) thread.setContextClassLoader(original);
+        }
+    }
+
+    Object executeRaw(Map<String, Object> values, Class<?> returnType) throws Throwable {
+        Thread thread = Thread.currentThread();
+        ClassLoader original = thread.getContextClassLoader();
+        try {
+            Object value = run.invoke(newInstance(values));
             if (returnType == void.class) {
                 return null;
             }

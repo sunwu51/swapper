@@ -31,4 +31,6 @@ public class OuterWatchMessage extends ClassTargetMessage implements RequestMess
     String groovy;
 
     boolean scriptOnly;
+
+    java.util.List<String> libraryFields;
 }
