@@ -27,6 +27,4 @@ public class WatchMessage extends ClassTargetMessage implements RequestMessage {
     String groovy;
 
     boolean scriptOnly;
-
-    java.util.List<String> libraryFields;
 }

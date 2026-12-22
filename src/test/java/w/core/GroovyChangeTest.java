@@ -100,6 +100,39 @@ class GroovyChangeTest {
     }
 
     @Test
+    void libraryCannotBeUnloadedWhileAReplacementUsesIt() throws Exception {
+        ClassLoader loader = Target.class.getClassLoader();
+        GroovyLibraries.publish("inner", "def suffix() { '!' }", loader);
+        GroovyLibraries.publish("outer", "def text() { 'patched' + inner.suffix() }", loader);
+        SwapResult swap = apply(body("name", "return outer.text()"));
+        try {
+            assertEquals("patched!", target.name());
+            for (String module : Arrays.asList("outer", "inner")) {
+                String message = assertThrows(IllegalStateException.class, () -> GroovyLibraries.unload(module)).getMessage();
+                assertTrue(message.contains(swap.getTransformerId().toString()), message);
+            }
+            assertEquals("patched!", target.name());
+        } finally {
+            Global.deleteTransformer(swap.getTransformerId());
+            GroovyLibraries.unload("inner");
+            GroovyLibraries.unload("outer");
+        }
+        assertEquals("before", target.name());
+    }
+
+    @Test
+    void changeResultCallsLibraryFunctions() throws Exception {
+        GroovyLibraries.publish("math", "def triple(n) { n * 3 }", Target.class.getClassLoader());
+        try {
+            apply(result("outer", "increment", "return math.triple(proceed())", "long"));
+            assertEquals(25, target.outer(4));
+        } finally {
+            Global.reset();
+            GroovyLibraries.unload("math");
+        }
+    }
+
+    @Test
     void bodySupportsStaticVoidAndGString() {
         apply(body("twice", "assert target == null; return 7", "double"));
         assertEquals(7.0, Target.twice(4));

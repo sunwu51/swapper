@@ -50,8 +50,8 @@ The `.cmd` wrapper delegates JSON handling to the PowerShell included with suppo
 | `--list` | `{}` | List active transformers and their UUIDs. |
 | `--eval` | `{"body":"ctx.getBean(\"myBean\")","logId":"id"}` | Evaluate Groovy in the target JVM. Optional: `classLoaderHash`. For Spring, `ctx` is the detected ApplicationContext. Prefix body with `!` only for an intentionally requested host shell command. |
 | `--exec` | `{"body":"...Java source for w.Exec...","logId":"id"}` | Compile, install, and invoke `w.Exec` diagnostic code. Optional: `classLoaderHash`. Emit output with `Global.info(...)`. |
-| `--change-body` | `{"className":"pkg.Class","method":"method","paramTypes":["java.lang.String"],"body":"{ return \\"patched\\"; }"}` | Replace one method body. Optional: `classLoaderHash`, `mode`, `logId`. |
-| `--change-result` | `{"className":"pkg.Outer","method":"method","paramTypes":[],"innerClassName":"pkg.Inner","innerMethod":"call","body":"$_ = \\"patched\\";"}` | Replace/intercept a call result in an outer method. `classLoaderHash` selects the outer class. The synchronous result's `data.enhancedCalls` lists every replaced call site (line + outer/inner signatures); the call fails with "nothing was enhanced" when no call site matches. Optional: `classLoaderHash`, `mode`, `logId`, `includeNested`. `includeNested` defaults to true and recursively scans nested lambdas and lambdas inside anonymous inner classes so a buried inner call can be intercepted. |
+| `--change-body` | `{"className":"pkg.Class","method":"method","paramTypes":["java.lang.String"],"body":"return \\"patched\\""}` | Replace one method body with a Groovy script (default), or Java with `mode` 0 or 1. Optional: `classLoaderHash`, `mode`, `logId`. |
+| `--change-result` | `{"className":"pkg.Outer","method":"method","paramTypes":[],"innerClassName":"pkg.Inner","innerMethod":"call","body":"return \\"patched\\""}` | Replace/intercept a call result in an outer method with a Groovy script (default), or Java with `mode` 0 or 1. `classLoaderHash` selects the outer class. The synchronous result's `data.enhancedCalls` lists every replaced call site (line + outer/inner signatures); the call fails with "nothing was enhanced" when no call site matches. Optional: `classLoaderHash`, `mode`, `logId`, `includeNested`. `includeNested` defaults to true and recursively scans nested lambdas and lambdas inside anonymous inner classes so a buried inner call can be intercepted. |
 | `--replace-class` | `{"className":"pkg.Class","content":"<base64 class bytes>"}` | Replace a loaded class with base64-encoded `.class` bytes. Optional: `classLoaderHash`, `logId`. |
 | `--delete` | `{"uuid":"uuid","logId":"id"}` | Remove one transformer; obtain UUID from `--list`. |
 | `--reset` | `{"logId":"cleanup-id"}` | Remove all Swapper transformers and retransform affected classes. |
@@ -123,7 +123,8 @@ callbacks triggered by a running script on the same thread are suppressed.
 
 Use the Web UI Library tab, TUI GroovyLibrary action, or the MCP
 `groovy_library` tool. The registry lives in the current target JVM's memory;
-export the draft JSON for later import. The source file contains Groovy method
+the Web UI keeps a copy of each module in the browser so it can be published
+again after a restart. The source contains Groovy method
 definitions, not a script body to execute automatically. Only use trusted code.
 Validate compiles against the chosen classloader without invoking functions.
 Groovy compilation is not a security sandbox (compiler extensions may execute code).
@@ -131,43 +132,39 @@ Groovy compilation is not a security sandbox (compiler extensions may execute co
 Example tool arguments to validate or publish a draft (change `action`):
 
 ```json
-{"action":"publish","namespace":"demo","source":"def add(a,b) { a+b }; def threadName() { Thread.currentThread().name }","fields":[{"id":"demo.threadName","label":"Thread name","group":"Runtime","method":"threadName","requires":[]}]}
+{"action":"publish","namespace":"demo","source":"def add(a,b) { a+b }; def threadName() { Thread.currentThread().name }"}
 ```
 
 Use action `run` with the same draft plus `function: "add", args: [2,3]`.
 The result includes value (safe text), type and elapsedMs; compilation/runtime
 errors include an exception stack. Run is explicit and may have side effects.
 The HTTP request thread is not the observed business thread.
-Use `list` to retrieve sources, versions, available methods and fields for the
-selected classloader; `disable`, `enable`, and `unload` take the namespace.
+Use `list` to retrieve sources, versions, available methods for the
+selected classloader. `unload` takes the namespace and fails, listing the
+transformers, while an active Watch or replacement script uses the module
+(directly or through another module). Delete those transformers first.
 `classLoaderHash` follows the same rules as Eval. Reload with `publish`; the old
 version stays active if a previously working classloader cannot compile the
 new one. Already-started script invocations keep their version. The current
 version of the module is passed into each new Eval, Watch or Groovy replacement
 binding, without carrying per-invocation Script state forward.
 
-In an Eval or Watch script, call `demo.add(2,3)`. The optional
-`libraryFields: ["demo.threadName"]` field on a Watch or OuterWatch appends the
-selected zero-argument functions' results; the Groovy body is optional when
-scriptOnly is false. Null means omit that field; execution or dependency errors
-are reported per field. Unselected optional functions are not called unless the
-user explicitly invokes them from their script. Ordinary functions do not need
-metadata. Module identifiers cannot shadow reserved invocation variables.
+In an Eval or Watch script, call `demo.add(2,3)`. Use normal Groovy
+expressions, e.g. `return [thread: demo.threadName()]`. Module identifiers cannot shadow reserved invocation variables.
 
-Ready-to-import examples are under `examples/groovy-libraries`: Demo, OTEL
+Example sources are under `examples/groovy-libraries`: Demo, OTEL
 (`Span.current()` from the target's OpenTelemetry API) and HTTP request
 (`RequestContextHolder` from the target's Spring Web). The latter two require
 the relevant target dependencies; a draft Run may return null because there
 is no active span/request on the management thread. Observe a real application
-hit to verify its context. In the Web UI choose an example, Validate, then
-Publish; select the optional fields on the Watch form.
+hit to verify its context. In the Web UI choose an example, then Publish; call the registered function explicitly from the Watch Groovy script.
 
 ## Use Groovy for replacements
 
-For `--change-body` and `--change-result` use `mode: 2` with a plain Groovy
-script in `body`, without enclosing Java braces. Java modes remain available
-(0 Javassist, 1 ASM). Omitting mode keeps the existing API defaults of 1 for
-change-body and 0 for change-result. Use these operations only for intentional
+`--change-body` and `--change-result` default to `mode: 2`, a plain Groovy
+script in `body` without enclosing Java braces. For a Java body always pass
+`mode` explicitly (0 Javassist, 1 ASM): Java syntax such as `$1` or
+`$proceed()` installs as Groovy but fails when the method is called. Use these operations only for intentional
 changes to live behavior. The script is compiled at installation and runs on
 the calling thread with a fresh binding. Uncaught errors propagate to the
 caller; there is no automatic retry. Keep the transformer UUID for deletion.

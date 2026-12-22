@@ -1,11 +1,11 @@
 # Swapper 开发计划
 
-第 1 项已接入 Watch、OuterWatch、ChangeBody 和 ChangeResult。第 2 项函数库已实现注册、校验、试运行、热更新和可选字段；真实 OTEL / Spring 应用验收仍待完成。第 3、4 项尚未开始。示例中的脚本 API 和输出格式用于说明预期行为，具体名称在实现时确定。
+第 1 项已接入 Watch、OuterWatch、ChangeBody 和 ChangeResult。第 2 项函数库已实现注册、校验、试运行、热更新；真实 OTEL / Spring 应用验收仍待完成。第 3、4 项尚未开始。示例中的脚本 API 和输出格式用于说明预期行为，具体名称在实现时确定。
 
 | 顺序 | 功能 | 首版验收目标 |
 | --- | --- | --- |
 | 1 | 运行时 Groovy | 两个线程同时命中同一 Watch，各自得到正确的业务类和调用数据 |
-| 2 | Groovy 函数库 | 保存一次 OTEL 辅助函数后，可在多个脚本中复用，也可直接勾选输出 |
+| 2 | Groovy 函数库 | 保存一次 OTEL 辅助函数后，可在多个脚本中复用 |
 | 3 | Branch Trace | 看出实际执行了哪些比较，以及哪个条件使后续逻辑跳过 |
 | 4 | Monitor | 连续观测一分钟，只输出统计摘要，到期自动停止 |
 
@@ -44,28 +44,24 @@ return [orderId: args[0].id, costMs: cost, error: error?.message]
 
 - [x] 保留 Java 模式，分别定义 Groovy 方法体替换和调用结果替换的语义。覆盖原调用是否执行、基本类型拆箱、void、异常传播及撤销，避免重复执行业务调用。
 
-使用 `mode: 2` 时，`body` 为 Groovy 脚本。ChangeBody 直接替换方法体。ChangeResult 可以直接返回以跳过内层调用，也可以修改 `args` 后按需多次调用 `proceed()`。每次均使用当前参数，需自行评估副作用；未捕获的异常直接传给调用方，不自动重试。详见 [Groovy 替换示例](../skills/swapper/SKILL.md#use-groovy-for-replacements)。
+默认使用 `mode: 2`，`body` 为 Groovy 脚本。ChangeBody 直接替换方法体。ChangeResult 可以直接返回以跳过内层调用，也可以修改 `args` 后按需多次调用 `proceed()`。每次均使用当前参数，需自行评估副作用；未捕获的异常直接传给调用方，不自动重试。详见 [Groovy 替换示例](../skills/swapper/SKILL.md#use-groovy-for-replacements)。
 
-## 2. Groovy 函数库与可选附加字段
+## 2. Groovy 函数库
 
-把项目常用的辅助函数保存成 Groovy 文件。主动执行、Watch 和 OuterWatch 共享函数定义，各次执行使用自己的调用上下文。
+将通用辅助函数写成独立的 Groovy 文件，按 namespace 注册。Eval、Watch、OuterWatch、Groovy ChangeBody/ChangeResult 均可直接调用 `namespace.method(...)`，无需额外字段配置。
 
-- [x] 支持编辑、编译、加载、重载和卸载。按目标加载器解析业务依赖。新版本编译失败时保留旧版，切换时允许正在执行的调用使用旧版完成。
-- [ ] 在真实 OTEL 应用验收 `otel.traceId()` 和 `otel.current()`。已提供示例，隔离 ClassLoader 和线程上下文测试通过（模拟 OTEL API），尚未接入真实业务应用。
-- [x] 普通函数供脚本调用。显式标记为可选字段的无参函数才出现在勾选列表中。元数据包含稳定标识、显示名、分组和依赖类。首版不要求打包 Java SPI JAR。
+- [x] 支持编辑、校验、试运行、发布、禁用、启用和卸载。按目标 ClassLoader 编译；更新失败保留旧版，已开始执行的调用使用旧版完成。
+- [x] 通过 Web UI Library、TUI GroovyLibrary 和 MCP `groovy_library` 管理。模块注册在目标 JVM 内存，Web UI 在浏览器中保留每个模块的副本，JVM 重启后可重新发布；仍被生效中的脚本引用时不能 unload。示例位于 `examples/groovy-libraries`。
+- [x] 使用模拟 OTEL 和 Spring API 验证 ClassLoader 隔离和实际调用线程的上下文；函数仅在显式调用时执行。
+- [ ] 在真实 OTEL / Spring Web 应用中验收，包括 HTTP 请求线程与定时任务线程。
 
-首版通过 Web UI Library、TUI GroovyLibrary 和 MCP `groovy_library` 管理。模块在目标 JVM 内存注册，源码及元数据可导入导出；示例位于 `examples/groovy-libraries`。命名空间可在 Eval、Watch、OuterWatch、Groovy ChangeBody/ChangeResult 中调用。Watch 可通过 `libraryFields` 选择输出字段。
+示例：
 
-### 如何判断 HTTP Request 是否存在
+```groovy
+return [traceId: otel.traceId(), request: http.request()]
+```
 
-| 时机 | 判断依据 | 界面或输出 |
-| --- | --- | --- |
-| 注册时 | 函数声明提供 HTTP Request 字段 | 列出可选项 |
-| 选择目标应用时 | 目标加载器能否解析所需 Spring Web 类 | 缺依赖时禁用并显示原因 |
-| 每次命中时 | 当前线程的 RequestAttributes 是否为 ServletRequestAttributes | 有请求时输出方法和 URI，无请求时省略字段 |
-
-- [x] 用模拟 HTTP 请求上下文与无请求线程验证隔离；未勾选函数不执行；空值省略，单个字段失败不影响其他输出。
-- [ ] 在真实 Spring Web 应用中用同一个方法分别由 HTTP 请求和定时任务触发，进行验收。
+如果应用没有对应依赖，编译校验会提示错误；如果当前线程无有效 Span 或 RequestAttributes，示例函数返回 null。管理页面的试运行线程与真实业务线程不同。
 
 ## 3. Branch Trace 条件分支追踪
 

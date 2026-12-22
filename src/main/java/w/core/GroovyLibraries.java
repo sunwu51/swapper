@@ -1,7 +1,11 @@
 package w.core;
 
+import w.Global;
+import w.core.model.BaseClassTransformer;
+
 import java.lang.ref.WeakReference;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /**
  * In-memory Groovy module registry. Sources are global to this agent; compiled
@@ -20,27 +24,15 @@ public final class GroovyLibraries {
 
     private GroovyLibraries() {}
 
-    public static final class Field {
-        public String id;
-        public String label;
-        public String group;
-        public String method;
-        public List<String> requires = Collections.emptyList();
-    }
-
     private static final class Definition {
         final String namespace, source;
-        final List<Field> fields;
         final long version;
-        final boolean enabled;
-        Definition(String namespace, String source, List<Field> fields, long version, boolean enabled) {
+        Definition(String namespace, String source, long version) {
             checkName(namespace);
             if (source == null || source.trim().isEmpty()) throw new IllegalArgumentException("source is required");
             this.namespace = namespace;
             this.source = source;
-            this.fields = copyFields(namespace, fields);
             this.version = version;
-            this.enabled = enabled;
         }
     }
 
@@ -48,13 +40,10 @@ public final class GroovyLibraries {
         final Definition definition;
         final GroovyScript script;
         final String error;
-        final Map<String, String> fieldErrors;
-        Compiled(Definition definition, GroovyScript script, String error, ClassLoader loader) {
+        Compiled(Definition definition, GroovyScript script, String error) {
             this.definition = definition;
             this.script = script;
             this.error = error;
-            this.fieldErrors = new HashMap<>();
-            if (script != null) for (Field f : definition.fields) fieldErrors.put(f.id, missing(f, loader));
         }
     }
 
@@ -73,42 +62,16 @@ public final class GroovyLibraries {
         }
     }
 
-    private static List<Field> copyFields(String namespace, List<Field> fields) {
-        List<Field> copy = new ArrayList<>();
-        Set<String> ids = new HashSet<>();
-        if (fields != null) for (Field field : fields) {
-            if (field == null || field.id == null || !field.id.startsWith(namespace + ".")
-                    || !field.id.matches("[A-Za-z_][A-Za-z0-9_.-]*")
-                    || field.method == null || !field.method.matches("[A-Za-z_][A-Za-z0-9_]*")
-                    || !ids.add(field.id)) {
-                throw new IllegalArgumentException("Fields require a unique namespace-prefixed id and method");
-            }
-            Field f = new Field();
-            f.id = field.id;
-            f.label = field.label == null ? field.id : field.label;
-            f.group = field.group == null ? namespace : field.group;
-            f.method = field.method;
-            f.requires = field.requires == null ? Collections.emptyList() : new ArrayList<>(field.requires);
-            copy.add(f);
-        }
-        return Collections.unmodifiableList(copy);
-    }
-
     private static Compiled compile(Definition definition, ClassLoader loader) throws Exception {
         GroovyScript script = GroovyScript.compileModule(definition.source, loader);
-        for (Field f : definition.fields) {
-            if (!script.hasFunction(f.method, 0)) {
-                throw new IllegalArgumentException("Optional field " + f.id + " requires declared zero-argument method " + f.method);
-            }
-        }
-        return new Compiled(definition, script, null, loader);
+        return new Compiled(definition, script, null);
     }
 
     private static Compiled tryCompile(Definition definition, ClassLoader loader) {
         try {
             return compile(definition, loader);
         } catch (Exception | LinkageError e) {
-            return new Compiled(definition, null, e.toString(), loader);
+            return new Compiled(definition, null, e.toString());
         }
     }
 
@@ -126,23 +89,23 @@ public final class GroovyLibraries {
         if (before.loaders.containsKey(loader) || before.definitions.isEmpty()) return;
         Map<String, Compiled> modules = new LinkedHashMap<>();
         for (Definition def : before.definitions.values()) {
-            if (def.enabled) modules.put(def.namespace, tryCompile(def, loader));
+            modules.put(def.namespace, tryCompile(def, loader));
         }
         Map<ClassLoader, Map<String, Compiled>> loaders = new IdentityHashMap<>(before.loaders);
         loaders.put(loader, modules);
         state = new State(before.definitions, loaders);
     }
 
-    public static Map<String, Object> validate(String namespace, String source, List<Field> fields,
+    public static Map<String, Object> validate(String namespace, String source,
                                                 ClassLoader loader) throws Exception {
-        Definition def = new Definition(namespace, source, fields, 0, true);
+        Definition def = new Definition(namespace, source, 0);
         Compiled compiled = compile(def, loader);
-        return describe(compiled.definition, compiled, loader);
+        return describe(compiled.definition, compiled);
     }
 
-    public static Map<String, Object> run(String namespace, String source, List<Field> fields,
+    public static Map<String, Object> run(String namespace, String source,
                                           String method, List<?> args, ClassLoader loader) throws Throwable {
-        Definition def = new Definition(namespace, source, fields, 0, true);
+        Definition def = new Definition(namespace, source, 0);
         Compiled compiled = compile(def, loader);
         prepare(loader);
         if (method == null || !compiled.script.hasFunction(method, -1)) {
@@ -169,13 +132,9 @@ public final class GroovyLibraries {
         }
     }
 
-    public static synchronized Map<String, Object> publish(String namespace, String source, List<Field> fields,
+    public static synchronized Map<String, Object> publish(String namespace, String source,
                                                             ClassLoader loader) throws Exception {
-        Definition definition = new Definition(namespace, source, fields, ++nextVersion, true);
-        return install(definition, loader);
-    }
-
-    private static Map<String, Object> install(Definition definition, ClassLoader loader) throws Exception {
+        Definition definition = new Definition(namespace, source, ++nextVersion);
         State before = state;
         // Compile the chosen target first. Never replace a working version if its new compilation fails.
         Compiled selected = compile(definition, loader);
@@ -193,7 +152,7 @@ public final class GroovyLibraries {
             Map<String, Compiled> modules = old == null ? new LinkedHashMap<>() : new LinkedHashMap<>(old);
             if (old == null) {
                 for (Definition def : before.definitions.values()) {
-                    if (def.enabled && !definition.namespace.equals(def.namespace)) {
+                    if (!definition.namespace.equals(def.namespace)) {
                         modules.put(def.namespace, tryCompile(def, target));
                     }
                 }
@@ -210,24 +169,50 @@ public final class GroovyLibraries {
         definitions.put(definition.namespace, definition);
         remember(loader);
         state = new State(definitions, loaders);
-        return describe(definition, selected, loader);
+        return describe(definition, selected);
     }
 
-    public static synchronized void disable(String namespace) {
-        remove(namespace, false);
+    /** Refuses while an installed script needs the module: a replacement would start failing its callers. */
+    public static void unload(String namespace) {
+        List<String> users = users(namespace, state.definitions);
+        if (!users.isEmpty()) {
+            throw new IllegalStateException(namespace + " is still used by " + String.join(", ", users)
+                    + ". Remove these transformers first.");
+        }
+        remove(namespace);
     }
 
-    public static synchronized void unload(String namespace) {
-        remove(namespace, true);
+    private static List<String> users(String namespace, Map<String, Definition> definitions) {
+        // Modules may call each other, so collect every module that leads to this one.
+        Set<String> affected = new LinkedHashSet<>(Collections.singleton(namespace));
+        boolean grown;
+        do {
+            grown = false;
+            for (Definition def : definitions.values()) {
+                if (mentions(def.source, affected)) grown |= affected.add(def.namespace);
+            }
+        } while (grown);
+        List<String> users = new ArrayList<>();
+        synchronized (Global.class) {
+            for (BaseClassTransformer transformer : Global.transformers) {
+                String source = transformer.groovySource();
+                if (source != null && mentions(source, affected)) {
+                    users.add(transformer.desc() + " (" + transformer.getUuid() + ")");
+                }
+            }
+        }
+        return users;
     }
 
-    private static void remove(String namespace, boolean delete) {
+    /** Textual, so a comment or an equally named variable also counts. */
+    private static boolean mentions(String source, Set<String> namespaces) {
+        return Pattern.compile("(?<![\\w$.])(?:" + String.join("|", namespaces) + ")(?![\\w$])").matcher(source).find();
+    }
+
+    private static synchronized void remove(String namespace) {
         State before = state;
-        Definition old = before.definitions.get(namespace);
-        if (old == null) throw new IllegalArgumentException("Unknown module: " + namespace);
         Map<String, Definition> definitions = new LinkedHashMap<>(before.definitions);
-        if (delete) definitions.remove(namespace);
-        else definitions.put(namespace, new Definition(old.namespace, old.source, old.fields, old.version, false));
+        if (definitions.remove(namespace) == null) throw new IllegalArgumentException("Unknown module: " + namespace);
         Map<ClassLoader, Map<String, Compiled>> loaders = new IdentityHashMap<>();
         for (Map.Entry<ClassLoader, Map<String, Compiled>> entry : before.loaders.entrySet()) {
             Map<String, Compiled> modules = new LinkedHashMap<>(entry.getValue());
@@ -237,59 +222,26 @@ public final class GroovyLibraries {
         state = new State(definitions, loaders);
     }
 
-    public static synchronized Map<String, Object> enable(String namespace, ClassLoader loader) throws Exception {
-        Definition old = state.definitions.get(namespace);
-        if (old == null) throw new IllegalArgumentException("Unknown module: " + namespace);
-        return install(new Definition(old.namespace, old.source, old.fields, ++nextVersion, true), loader);
-    }
-
     public static List<Map<String, Object>> list(ClassLoader loader) {
         prepare(loader);
         State current = state;
         Map<String, Compiled> modules = current.loaders.get(loader);
         List<Map<String, Object>> result = new ArrayList<>();
         for (Definition def : current.definitions.values()) {
-            result.add(describe(def, modules == null ? null : modules.get(def.namespace), loader));
+            result.add(describe(def, modules == null ? null : modules.get(def.namespace)));
         }
         return result;
     }
 
-    private static Map<String, Object> describe(Definition def, Compiled compiled, ClassLoader loader) {
+    private static Map<String, Object> describe(Definition def, Compiled compiled) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("namespace", def.namespace);
         out.put("source", def.source);
         out.put("version", def.version);
-        out.put("enabled", def.enabled);
         out.put("available", compiled != null && compiled.script != null);
         out.put("error", compiled == null ? null : compiled.error);
         out.put("methods", compiled == null || compiled.script == null ? Collections.emptyList() : compiled.script.functions());
-        List<Map<String, Object>> fields = new ArrayList<>();
-        for (Field f : def.fields) {
-            Map<String, Object> field = new LinkedHashMap<>();
-            field.put("id", f.id);
-            field.put("label", f.label);
-            field.put("group", f.group);
-            field.put("method", f.method);
-            field.put("requires", f.requires);
-            String error = compiled == null ? "Module disabled" : compiled.error;
-            if (error == null) error = compiled.fieldErrors.get(f.id);
-            field.put("available", error == null);
-            field.put("error", error);
-            fields.add(field);
-        }
-        out.put("fields", fields);
         return out;
-    }
-
-    private static String missing(Field field, ClassLoader loader) {
-        for (String name : field.requires) {
-            try {
-                Class.forName(name, false, loader);
-            } catch (ClassNotFoundException | LinkageError e) {
-                return "Missing dependency: " + name;
-            }
-        }
-        return null;
     }
 
     static Invocation invocation(ClassLoader loader, Map<String, Object> values) {
@@ -339,34 +291,5 @@ public final class GroovyLibraries {
             }
         }
 
-        Map<String, Object> fields(List<String> selected) {
-            Map<String, Object> output = new LinkedHashMap<>();
-            if (selected == null) return output;
-            for (String id : selected) {
-                if (id == null || !id.contains(".")) continue;
-                Compiled compiled = modules.get(id.substring(0, id.indexOf('.')));
-                if (compiled == null || compiled.script == null) {
-                    output.put(id, Collections.singletonMap("error", "Module unavailable or unloaded"));
-                    continue;
-                }
-                Field field = compiled.definition.fields.stream().filter(f -> id.equals(f.id)).findFirst().orElse(null);
-                if (field == null) {
-                    output.put(id, Collections.singletonMap("error", "Unknown optional field"));
-                    continue;
-                }
-                String error = compiled.fieldErrors.get(field.id);
-                if (error != null) {
-                    output.put(id, Collections.singletonMap("error", error));
-                    continue;
-                }
-                try {
-                    Object value = compiled.script.invokeFunction(instance(compiled), field.method, new Object[0]);
-                    if (value != null) output.put(id, value);
-                } catch (Throwable e) {
-                    output.put(id, Collections.singletonMap("error", e.toString()));
-                }
-            }
-            return output;
-        }
     }
 }

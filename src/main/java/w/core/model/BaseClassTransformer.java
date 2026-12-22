@@ -69,6 +69,11 @@ public abstract class BaseClassTransformer implements ClassFileTransformer {
 
     public abstract String desc();
 
+    /** Groovy source this transformer runs on hits, or null. */
+    public String groovySource() {
+        return null;
+    }
+
     @Override
     public byte[] transform(ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] origin) throws IllegalClassFormatException {
         if (className == null) {

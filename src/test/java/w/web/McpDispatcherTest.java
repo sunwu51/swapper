@@ -7,6 +7,9 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import net.bytebuddy.agent.ByteBuddyAgent;
 import w.Global;
+import w.core.constant.Codes;
+import w.web.message.ChangeBodyMessage;
+import w.web.message.ChangeResultMessage;
 import w.util.RequestUtils;
 
 import java.util.HashSet;
@@ -34,8 +37,6 @@ public class McpDispatcherTest {
         JSONObject draft = new JSONObject();
         draft.put("namespace", "mcpLibrary");
         draft.put("source", "def add(a,b){a+b}; def field(){42}");
-        JSONArray fields = JSON.parseArray("[{\"id\":\"mcpLibrary.field\",\"label\":\"Field\",\"method\":\"field\"}]");
-        draft.put("fields", fields);
         try {
             draft.put("action","validate");
             Assertions.assertTrue(libraryCall(draft).getBooleanValue("success"));
@@ -91,7 +92,7 @@ public class McpDispatcherTest {
             JSONObject props = findTool(tools, name).getJSONObject("inputSchema").getJSONObject("properties");
             Assertions.assertEquals("string", props.getJSONObject("groovy").getString("type"));
             Assertions.assertEquals("boolean", props.getJSONObject("scriptOnly").getString("type"));
-            Assertions.assertEquals("array", props.getJSONObject("libraryFields").getString("type"));
+            Assertions.assertFalse(props.containsKey("libraryFields"));
             Assertions.assertFalse(props.containsKey("ognl"));
             Assertions.assertFalse(props.containsKey("variables"));
             Assertions.assertFalse(findTool(tools, name).getString("description").contains("ognl"));
@@ -140,10 +141,13 @@ public class McpDispatcherTest {
 
         for (String name : new String[]{"change_body", "change_result"}) {
             JSONObject props = findTool(tools, name).getJSONObject("inputSchema").getJSONObject("properties");
-            Assertions.assertTrue(props.getJSONObject("mode").getString("description").contains("2 means Groovy"));
+            Assertions.assertTrue(props.getJSONObject("mode").getString("description").contains("2 means Groovy (default)"));
             Assertions.assertTrue(props.getJSONObject("body").getString("description").contains("Groovy mode 2"));
         }
+        Assertions.assertEquals(Codes.CHANGE_MODE_GROOVY, JSON.parseObject("{}", ChangeBodyMessage.class).getMode());
+        Assertions.assertEquals(Codes.CHANGE_MODE_GROOVY, JSON.parseObject("{}", ChangeResultMessage.class).getMode());
         JSONObject changeResult = findTool(tools, "change_result");
+        Assertions.assertTrue(changeResult.getJSONObject("inputSchema").getJSONObject("properties").containsKey("includeNested"));
         Assertions.assertNotNull(changeResult);
         Assertions.assertTrue(changeResult.getString("description").contains("$proceed()"));
         Assertions.assertTrue(changeResult.getString("description").contains("$_ = xxx"));

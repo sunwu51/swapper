@@ -252,20 +252,12 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         }
         runningScript.set(true);
         try {
-            WatchScript.Output evaluation = script.executeDetailed(target, args, result, error, cost, line, locals);
-            Object value = evaluation.value;
-            if (value == WatchScript.skip()) return null;
-            String output = "";
-            if (evaluation.failure != null) {
-                output = (script.isScriptOnly() ? "" : ", ") + "groovy error: " + evaluation.failure;
-            } else if (evaluation.hasScript) {
-                String rendered = script.isTextResult(value) ? value.toString() : format(value, format, depth);
-                output = script.isScriptOnly() ? rendered : ", groovy:" + rendered;
+            Object value = script.execute(target, args, result, error, cost, line, locals);
+            if (value == WatchScript.skip()) {
+                return null;
             }
-            if (!evaluation.fields.isEmpty()) {
-                output += (output.isEmpty() && script.isScriptOnly() ? "" : ", ") + "fields:" + format(evaluation.fields, format, depth);
-            }
-            return output;
+            String output = script.isTextResult(value) ? value.toString() : format(value, format, depth);
+            return script.isScriptOnly() ? output : ", groovy:" + output;
         } catch (Throwable failure) {
             return (script.isScriptOnly() ? "" : ", ") + "groovy error: " + failure;
         } finally {

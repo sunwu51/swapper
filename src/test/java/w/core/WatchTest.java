@@ -123,23 +123,17 @@ public class WatchTest {
     }
 
     @Test
-    public void watchLibraryFieldsRunOnCallerThreadWithoutScript() throws Exception {
+    public void watchLibraryFunctionRunsOnCallerThread() throws Exception {
         String logId = "library-watch-" + System.nanoTime();
-        GroovyLibraries.Field thread = new GroovyLibraries.Field();
-        thread.id = "watchHelpers.thread";
-        thread.method = "threadName";
-        GroovyLibraries.Field unused = new GroovyLibraries.Field();
-        unused.id = "watchHelpers.unused";
-        unused.method = "unused";
         GroovyLibraries.publish("watchHelpers",
                 "def threadName(){w.Global.stash('library-thread',Thread.currentThread().name); return Thread.currentThread().name};"
                 + "def unused(){w.Global.stash('library-unused',true)}",
-                Arrays.asList(thread,unused), WatchTarget.class.getClassLoader());
+                WatchTarget.class.getClassLoader());
         try {
             WatchMessage msg = new WatchMessage();
             msg.setSignature("w.core.WatchTarget#doubleMethodWithParams");
             msg.setId(logId);
-            msg.setLibraryFields(java.util.Collections.singletonList(thread.id));
+            msg.setGroovy("return watchHelpers.threadName()");
             Assertions.assertTrue(swapper.swap(msg).isSuccess());
             long since = System.currentTimeMillis();
             Thread caller = new Thread(() -> target.doubleMethodWithParams(0.25), "library-test-caller");
@@ -150,8 +144,9 @@ public class WatchTest {
             Assertions.assertNull(Global.stash("library-unused"));
             Assertions.assertTrue(Global.readLogs(logId, since, 20, 0).stream()
                     .map(log -> String.valueOf(log.get("content")))
-                    .anyMatch(content -> content.contains("fields:") && content.contains("library-test-caller")));
+                    .anyMatch(content -> content.contains("groovy:") && content.contains("library-test-caller")));
         } finally {
+            Global.reset();
             GroovyLibraries.unload("watchHelpers");
         }
     }

@@ -22,6 +22,11 @@ public abstract class ChangeTransformer extends BaseClassTransformer {
         return mode == Codes.CHANGE_MODE_GROOVY;
     }
 
+    @Override
+    public String groovySource() {
+        return usesGroovy() ? body : null;
+    }
+
     /** Lets the decompiler find the compiled script by transformer UUID. */
     public String scriptClassName() {
         return "SwapperReplacement_" + uuid.toString().replace("-", "");

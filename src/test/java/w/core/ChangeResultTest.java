@@ -45,6 +45,7 @@ public class ChangeResultTest {
         msg.setInnerMethod("add");
         msg.setInnerClassName("*");
         msg.setBody("{try { $_ = 0;} catch (Exception e) {$_ = 1;}}");
+        msg.setMode(Codes.CHANGE_RESULT_MODE_USE_JAVASSIST);
         Assertions.assertTrue(swapper.swap(msg).isSuccess());
         System.out.println(target.addWrapper(1,1));
     }
@@ -118,6 +119,7 @@ public class ChangeResultTest {
         msg.setParamTypes(Arrays.asList());
         msg.setInnerMethod("hello");
         msg.setInnerClassName("w.core.ChangeTarget");
+        msg.setMode(Codes.CHANGE_RESULT_MODE_USE_JAVASSIST);
         msg.setBody("{$_= \"changed-by-javassist\";}");
 
         Assertions.assertTrue(swapper.swap(msg).isSuccess());
