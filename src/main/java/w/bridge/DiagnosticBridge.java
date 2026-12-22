@@ -170,11 +170,51 @@ public final class DiagnosticBridge {
         }
     }
 
+    /**
+     * @param key the call that was running when an exception was caught, null when there was none
+     */
+    public static void traceSubCallFailed(String id, String key, long start) {
+        if (key == null) {
+            return;
+        }
+        try {
+            DiagnosticListener current = listener;
+            if (current != null) {
+                current.traceSubCallFailed(id, key, start);
+            }
+        } catch (Throwable ignored) {
+            // Diagnostics must never change application control flow.
+        }
+    }
+
     public static void traceExit(Object token, long start) {
         try {
             DiagnosticListener current = listener;
             if (current != null) {
                 current.traceExit(token, start);
+            }
+        } catch (Throwable ignored) {
+            // Diagnostics must never change application control flow.
+        }
+    }
+
+    /**
+     * @return the call start in nanoseconds, or Long.MIN_VALUE when the call is not measured
+     */
+    public static long monitorEnter(String id) {
+        try {
+            DiagnosticListener current = listener;
+            return current == null ? Long.MIN_VALUE : current.monitorEnter(id);
+        } catch (Throwable ignored) {
+            return Long.MIN_VALUE;
+        }
+    }
+
+    public static void monitorExit(String id, long start, boolean error) {
+        try {
+            DiagnosticListener current = listener;
+            if (current != null) {
+                current.monitorExit(id, start, error);
             }
         } catch (Throwable ignored) {
             // Diagnostics must never change application control flow.

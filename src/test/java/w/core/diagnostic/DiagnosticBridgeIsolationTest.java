@@ -52,8 +52,16 @@ class DiagnosticBridgeIsolationTest {
         Assertions.assertDoesNotThrow(() -> bridgeType.getMethod(
                         "traceSubCall", String.class, String.class, long.class)
                 .invoke(null, "broken", "callee", 1L));
+        Assertions.assertDoesNotThrow(() -> bridgeType.getMethod(
+                        "traceSubCallFailed", String.class, String.class, long.class)
+                .invoke(null, "broken", "callee", 1L));
         Assertions.assertDoesNotThrow(() -> bridgeType.getMethod("traceExit", Object.class, long.class)
                 .invoke(null, new Object(), 0L));
+        Assertions.assertEquals(Long.MIN_VALUE, bridgeType.getMethod("monitorEnter", String.class)
+                .invoke(null, "broken"));
+        Assertions.assertDoesNotThrow(() -> bridgeType.getMethod(
+                        "monitorExit", String.class, long.class, boolean.class)
+                .invoke(null, "broken", 0L, true));
     }
 
     private static final class BridgeLoader extends ClassLoader {

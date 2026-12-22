@@ -31,6 +31,8 @@ public enum MessageType {
 
     TRACE,
 
+    MONITOR,
+
     DECOMPILE,
 
     FIND_SUBCLASSES,

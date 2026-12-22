@@ -55,6 +55,9 @@ public abstract class BaseClassTransformer implements ClassFileTransformer {
 
     protected int status;
 
+    /** Hits before automatic uninstall, 0 for the JVM default. */
+    private int maxHit;
+
     private ClassLoader targetClassLoader;
 
     private boolean targetClassLoaderSet;
@@ -64,6 +67,13 @@ public abstract class BaseClassTransformer implements ClassFileTransformer {
     @Getter(AccessLevel.NONE)
     private final Set<Class<?>> appliedClasses =
             Collections.newSetFromMap(new ConcurrentHashMap<Class<?>, Boolean>());
+
+    protected void limitHits(int value) {
+        if (value < 0) {
+            throw new IllegalArgumentException("maxHit must not be negative");
+        }
+        this.maxHit = value;
+    }
 
     public abstract byte[] transform(byte[] origin) throws Exception;
 

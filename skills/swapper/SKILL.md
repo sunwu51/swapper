@@ -40,9 +40,10 @@ The `.cmd` wrapper delegates JSON handling to the PowerShell included with suppo
 | Option | JSON parameters | Purpose |
 | --- | --- | --- |
 | `--tools` | `{}` | Show server-provided tool schemas. |
-| `--watch` | `{"signature":"pkg.Class#method","logId":"id","printFormat":2}` | Log method arguments, return value, exception, and duration on invocation. Optional: `classLoaderHash`, `minCost`, `depthForJson`, `groovy`, `scriptOnly`. |
-| `--outer-watch` | `{"signature":"pkg.Outer#method","innerSignature":"pkg.Inner#method","logId":"id"}` | Observe an inner call made from an outer method. Use `"*#method"` for an unknown/lambda inner owner. The synchronous result's `data.inspectedCalls` identifies matched source lines and outer/inner signatures; each entry also has an `outerDisplay` that maps synthetic `lambda$` methods back to their source method (e.g. `pkg.Outer#method[lambda$5]`). The call fails with "nothing was instrumented" when no call site matches. Optional: `classLoaderHash`, `includeNested`, `printLvt`, `printFormat`, `groovy`, `scriptOnly`. `includeNested` defaults to true and recursively scans nested lambdas and lambdas inside anonymous inner classes. |
-| `--trace` | `{"signature":"pkg.Class#method","logId":"id"}` | Log the synchronous method-call path. Optional: `classLoaderHash`, `minCost`, `ignoreZero`, `includeNested`. |
+| `--watch` | `{"signature":"pkg.Class#method","logId":"id","printFormat":2}` | Log method arguments, return value, exception, and duration on invocation. Optional: `classLoaderHash`, `maxHit`, `minCost`, `depthForJson`, `groovy`, `scriptOnly`. |
+| `--outer-watch` | `{"signature":"pkg.Outer#method","innerSignature":"pkg.Inner#method","logId":"id"}` | Observe an inner call made from an outer method. Use `"*#method"` for an unknown/lambda inner owner. The synchronous result's `data.inspectedCalls` identifies matched source lines and outer/inner signatures; each entry also has an `outerDisplay` that maps synthetic `lambda$` methods back to their source method (e.g. `pkg.Outer#method[lambda$5]`). The call fails with "nothing was instrumented" when no call site matches. Optional: `classLoaderHash`, `maxHit`, `includeNested`, `printLvt`, `printFormat`, `groovy`, `scriptOnly`. `includeNested` defaults to true and recursively scans nested lambdas and lambdas inside anonymous inner classes. |
+| `--trace` | `{"signature":"pkg.Class#method","logId":"id"}` | Log the synchronous method-call path. A sub-call that threw shows `, exception:N` on its line. Optional: `classLoaderHash`, `maxHit`, `minCost`, `ignoreZero`, `includeNested`. |
+| `--monitor` | `{"signature":"pkg.Class#method","duration":60,"logId":"id"}` | Count calls, exceptions and latency for `duration` seconds from now (1 to 3600, default 60), then log one summary and uninstall. Nothing is logged per call. Optional: `classLoaderHash`. |
 | `--logs` | `{"logId":"id","timeoutMs":5000,"maxLines":100}` | Read logs for one diagnostic correlation ID. Optional: `since`; `timeoutMs` is at most 30000. |
 | `--decompile` | `{"className":"pkg.Class","logId":"id"}` | Decompile a loaded class. The synchronous result includes source, line mapping, and `INVOKE*` call sites whose `outerSignature`/`innerSignature` can be passed to outer-watch; output is also available through `--logs`. Optional: `classLoaderHash`. |
 | `--find-subclasses` | `{"className":"pkg.Interface"}` | Find loaded implementations/subclasses, including classloader identity. |
@@ -74,7 +75,7 @@ skills/swapper/scripts/swapper.sh --watch '{
 
 `classLoaderHash` is optional when only one loaded class has the requested
 name, but required when multiple loaded copies have that name. It selects the
-target for `--watch`, `--outer-watch`, `--trace`, `--change-body`,
+target for `--watch`, `--outer-watch`, `--trace`, `--monitor`, `--change-body`,
 `--change-result`, `--replace-class`, `--decompile`, `--exec`, and `--eval`.
 
 For `--exec`, the selected ClassLoader is used to resolve application classes
@@ -198,9 +199,11 @@ again from its own replacement can cause recursion.
 
 ## Asynchronous watch workflow
 
-Always give `watch`, `outer-watch`, and `trace` a unique `logId`. Installation
+Always give `watch`, `outer-watch`, `trace`, and `monitor` a unique `logId`. Installation
 is synchronous, but method-hit output arrives later when traffic reaches the
-target code.
+target code. `watch`, `outer-watch`, and `trace` uninstall themselves after `maxHit`
+hits: 100 by default, or `-DmaxHit` when set on the target JVM. Pass a larger
+`maxHit` when the hit you need is rare on a busy method, or filter with `minCost`.
 
 ```sh
 skills/swapper/scripts/swapper.sh --watch '{
@@ -220,6 +223,38 @@ For a Spring bean inspection, use a read-only Groovy expression first:
 skills/swapper/scripts/swapper.sh --eval '{"logId":"bean-001","body":"ctx.getBean(\"orderService\")"}'
 skills/swapper/scripts/swapper.sh --logs '{"logId":"bean-001","timeoutMs":1000}'
 ```
+
+## Measure a method with monitor
+
+Use `--monitor` for how often a method runs, how often it fails and how slow it
+is overall. Use `--watch` for the values of single calls and `--trace` for where
+one call spends its time. Monitor only observes real traffic; it sends no requests.
+
+```sh
+skills/swapper/scripts/swapper.sh --monitor '{
+  "signature":"com.example.OrderService#placeOrder",
+  "duration":60,
+  "logId":"order-monitor-001"
+}'
+
+# The command returns once installed. Read the summary after the window ends.
+# timeoutMs is at most 30000, so wait for longer windows before calling this.
+skills/swapper/scripts/swapper.sh --logs '{"logId":"order-monitor-001","timeoutMs":30000}'
+```
+
+```text
+Monitor com.example.OrderService#placeOrder, window: 60.0s
+calls: 1200, success: 1188, exception: 12 (1.00%), qps: 20.00, unfinished: 3
+cost: min 2.104ms, avg 18.230ms, max 940.511ms
+latency percentile (approx, within 1.6%): p50 11.141ms, p95 52.429ms, p99 310.378ms
+```
+
+- Only calls that start and finish inside the window are counted. Calls still
+  running at the end are `unfinished` and are not in the latency figures, so a
+  high number means the real latency is worse than shown.
+- Overloads are aggregated, and every recursive call is counted.
+- For async methods the cost ends when the method returns, not when its future completes.
+- `--delete` or `--reset` ends the window early and still logs the summary.
 
 ## Safety and cleanup
 

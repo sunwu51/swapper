@@ -14,6 +14,7 @@ import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.LocalVariableNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TryCatchBlockNode;
 import w.Global;
 import w.core.WatchScript;
 import w.core.asm.WAdviceAdapter;
@@ -89,6 +90,7 @@ public class OuterWatchTransformer extends BaseClassTransformer {
         this.innerMethod = watchMessage.getInnerSignature().split("#")[1];
         this.printFormat = watchMessage.getPrintFormat();
         this.traceId = watchMessage.getId();
+        limitHits(watchMessage.getMaxHit());
         this.includeNested = watchMessage.isIncludeNested();
         this.printLvt = watchMessage.isPrintLvt();
         this.depthForJson = watchMessage.getDepthForJson() <= 0 ? 3 : watchMessage.getDepthForJson();
@@ -293,16 +295,18 @@ public class OuterWatchTransformer extends BaseClassTransformer {
         classReader.accept(new ClassVisitor(ASM9, classWriter) {
             @Override
             public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
-                MethodVisitor mv = super.visitMethod(access, name, descriptor, signature, exceptions);
+                MethodVisitor target = super.visitMethod(access, name, descriptor, signature, exceptions);
                 if (!shouldWatchMethod(currentClassName, access, name)) {
-                    return mv;
+                    return target;
                 }
                 String containingMethod = name;
                 String containingDescriptor = descriptor;
                 boolean outerMethod = currentClassName.equals(className) && name.equals(method);
                 List<LocalSnapshot> methodLocalSnapshots = localSnapshots.getOrDefault(
                         name + descriptor, Collections.emptyList());
-                return new WAdviceAdapter(ASM9, mv, access, name, descriptor) {
+                // Buffered so call-site handlers can be placed before the handlers already in the method.
+                MethodNode methodNode = new MethodNode(ASM9, access, name, descriptor, signature, exceptions);
+                return new WAdviceAdapter(ASM9, methodNode, access, name, descriptor) {
                     private int line;
                     private int startTimeVarIndex;
                     private int paramsArrayVarIndex;
@@ -311,6 +315,8 @@ public class OuterWatchTransformer extends BaseClassTransformer {
 
                     private int tokenIndex;
                     private int methodCallIndex;
+                    private final Label startOuter = new Label();
+                    private final Label endOuter = new Label();
 
                     @Override
                     public void visitLineNumber(int line, Label start) {
@@ -324,16 +330,48 @@ public class OuterWatchTransformer extends BaseClassTransformer {
                             mv.visitLdcInsn(uuid.toString());
                             mv.visitMethodInsn(INVOKESTATIC, "w/bridge/DiagnosticBridge",
                                     "outerEnter", "(Ljava/lang/String;)V", false);
+                            mv.visitLabel(startOuter);
                         }
                     }
 
                     @Override
                     protected void onMethodExit(int opcode) {
-                        if (outerMethod) {
-                            mv.visitLdcInsn(uuid.toString());
-                            mv.visitMethodInsn(INVOKESTATIC, "w/bridge/DiagnosticBridge",
-                                    "outerExit", "(Ljava/lang/String;)V", false);
+                        // A throw may still be caught inside the method; only the outer handler sees real exits.
+                        if (outerMethod && opcode != ATHROW) {
+                            emitOuterExit();
                         }
+                    }
+
+                    @Override
+                    public void visitMaxs(int maxStack, int maxLocals) {
+                        if (outerMethod) {
+                            // Without this, an exception from a callee would leave the thread marked as inside.
+                            mv.visitLabel(endOuter);
+                            emitOuterExit();
+                            mv.visitInsn(ATHROW);
+                            mv.visitTryCatchBlock(startOuter, endOuter, endOuter, "java/lang/Throwable");
+                        }
+                        super.visitMaxs(maxStack, maxLocals);
+                    }
+
+                    @Override
+                    public void visitEnd() {
+                        super.visitEnd();
+                        methodNode.accept(target);
+                    }
+
+                    // The JVM takes the first matching handler, so appending would let an enclosing
+                    // try/catch, from the application or another transformer, hide the failed call.
+                    private void visitInnermostTryCatchBlock(Label start, Label end, Label handler) {
+                        mv.visitTryCatchBlock(start, end, handler, "java/lang/Throwable");
+                        List<TryCatchBlockNode> blocks = methodNode.tryCatchBlocks;
+                        blocks.add(0, blocks.remove(blocks.size() - 1));
+                    }
+
+                    private void emitOuterExit() {
+                        mv.visitLdcInsn(uuid.toString());
+                        mv.visitMethodInsn(INVOKESTATIC, "w/bridge/DiagnosticBridge",
+                                "outerExit", "(Ljava/lang/String;)V", false);
                     }
 
                     @Override
@@ -372,7 +410,7 @@ public class OuterWatchTransformer extends BaseClassTransformer {
                             Label tryStart = new Label();
                             Label tryEnd = new Label();
                             Label catchStart = new Label();
-                            mv.visitTryCatchBlock(tryStart, tryEnd, catchStart, "java/lang/Throwable");
+                            visitInnermostTryCatchBlock(tryStart, tryEnd, catchStart);
                             mv.visitLabel(tryStart);
                             // execute original method
                             mv.visitMethodInsn(opcodeAndSource, owner, name, descriptor, isInterface);

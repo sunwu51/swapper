@@ -7,6 +7,7 @@ import w.core.model.ChangeTransformer;
 import w.core.model.ChangeResultResult;
 import w.core.model.ChangeResultTransformer;
 import w.core.model.DecompileTransformer;
+import w.core.model.MonitorTransformer;
 import w.core.model.OuterWatchResult;
 import w.core.model.OuterWatchTransformer;
 import w.core.model.ReplaceClassTransformer;
@@ -20,6 +21,7 @@ import w.web.message.ChangeResultMessage;
 import w.web.message.Message;
 import w.web.message.ClassTargetMessage;
 import w.web.message.DecompileMessage;
+import w.web.message.MonitorMessage;
 import w.web.message.OuterWatchMessage;
 import w.web.message.ReplaceClassMessage;
 import w.web.message.TraceMessage;
@@ -67,6 +69,9 @@ public class Swapper {
                 case TRACE:
                     transformer = new TraceTransformer((TraceMessage) message);
                     break;
+                case MONITOR:
+                    transformer = new MonitorTransformer((MonitorMessage) message);
+                    break;
                 case DECOMPILE:
                     transformer = new DecompileTransformer((DecompileMessage) message);
                     break;
@@ -109,8 +114,11 @@ public class Swapper {
                 return SwapResult.failure(message, preflightError, resolution.candidateMaps());
             }
         }
-        if (transformer instanceof WatchTransformer) {
-            String preflightError = watchPreflight(target, (WatchTransformer) transformer);
+        if (transformer instanceof WatchTransformer || transformer instanceof MonitorTransformer) {
+            String method = transformer instanceof WatchTransformer
+                    ? ((WatchTransformer) transformer).getMethod()
+                    : ((MonitorTransformer) transformer).getMethod();
+            String preflightError = methodPreflight(target, method);
             if (preflightError != null) {
                 return SwapResult.failure(message, preflightError, resolution.candidateMaps());
             }
@@ -164,6 +172,9 @@ public class Swapper {
                 callbackRegistered = true;
             } else if (transformer instanceof TraceTransformer) {
                 DiagnosticRuntime.register(((TraceTransformer) transformer).config());
+                callbackRegistered = true;
+            } else if (transformer instanceof MonitorTransformer) {
+                DiagnosticRuntime.register(((MonitorTransformer) transformer).stats());
                 callbackRegistered = true;
             } else if (groovyChange) {
                 ((ChangeTransformer) transformer).registerScript();
@@ -220,6 +231,8 @@ public class Swapper {
         result = enforceEnhancedCallSites(message, transformer, result);
         if (!result.isSuccess() || transformer instanceof DecompileTransformer) {
             Global.deleteTransformer(transformer.getUuid());
+        } else if (transformer instanceof MonitorTransformer) {
+            ((MonitorTransformer) transformer).start();
         }
         return result;
     }
@@ -303,7 +316,8 @@ public class Swapper {
     private boolean isDiagnosticTransformer(BaseClassTransformer transformer) {
         return transformer instanceof WatchTransformer
                 || transformer instanceof OuterWatchTransformer
-                || transformer instanceof TraceTransformer;
+                || transformer instanceof TraceTransformer
+                || transformer instanceof MonitorTransformer;
     }
 
     private boolean isDecompileRelatedClass(String outerClassName, String candidateClassName) {
@@ -311,7 +325,7 @@ public class Swapper {
                 && !candidateClassName.contains("$$Lambda$");
     }
 
-    private String watchPreflight(Class<?> target, WatchTransformer transformer) {
+    private String methodPreflight(Class<?> target, String method) {
         try {
             if (!Global.isModifiableClass(target)) {
                 return "Target class is not modifiable: " + target.getName();
@@ -322,16 +336,16 @@ public class Swapper {
             }
             boolean methodFound = false;
             for (Method declaredMethod : target.getDeclaredMethods()) {
-                if (declaredMethod.getName().equals(transformer.getMethod())) {
+                if (declaredMethod.getName().equals(method)) {
                     methodFound = true;
                     break;
                 }
             }
             if (!methodFound) {
-                return "Method not declared here: " + target.getName() + "#" + transformer.getMethod();
+                return "Method not declared here: " + target.getName() + "#" + method;
             }
         } catch (Throwable e) {
-            return "watch preflight failed: " + e.getClass().getSimpleName() + ": " + e.getMessage();
+            return "method preflight failed: " + e.getClass().getSimpleName() + ": " + e.getMessage();
         }
         return null;
     }

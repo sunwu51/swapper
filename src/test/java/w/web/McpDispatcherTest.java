@@ -100,6 +100,14 @@ public class McpDispatcherTest {
             Assertions.assertTrue(description.contains("ctx") && description.contains("mdc"));
             Assertions.assertEquals("outer_watch".equals(name), description.contains("locals"));
         }
+        for (String name : new String[]{"watch", "outer_watch", "trace"}) {
+            Assertions.assertEquals("integer", findTool(tools, name).getJSONObject("inputSchema")
+                    .getJSONObject("properties").getJSONObject("maxHit").getString("type"));
+        }
+        JSONObject monitorSchema = findTool(tools, "monitor").getJSONObject("inputSchema");
+        Assertions.assertEquals("integer", monitorSchema.getJSONObject("properties")
+                .getJSONObject("duration").getString("type"));
+        Assertions.assertEquals("[\"signature\"]", monitorSchema.getJSONArray("required").toString());
         JSONObject watch = findTool(tools, "watch");
         Assertions.assertNotNull(watch);
         Assertions.assertNotNull(watch.getJSONObject("inputSchema")

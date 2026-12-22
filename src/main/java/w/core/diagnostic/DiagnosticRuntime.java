@@ -35,6 +35,10 @@ public final class DiagnosticRuntime {
         LISTENER.register(config);
     }
 
+    public static void register(MonitorStats stats) {
+        LISTENER.register(stats);
+    }
+
     public static void unregister(String id) {
         LISTENER.unregister(id);
     }

@@ -18,4 +18,9 @@ public class TraceMessage extends ClassTargetMessage {
     boolean ignoreZero;
 
     boolean includeNested = true;
+
+    /**
+     * Uninstall after this many logged hits. 0 uses the JVM default, see Global.getMaxHit().
+     */
+    int maxHit;
 }
