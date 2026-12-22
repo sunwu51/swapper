@@ -185,6 +185,7 @@ class SwapperTest {
         message.setParamTypes(Arrays.asList("java.lang.String"));
         message.setInnerClassName("*");
         message.setInnerMethod("hello");
+        message.setMode(Codes.CHANGE_RESULT_MODE_USE_JAVASSIST);
         message.setBody("{$_ = java.util.UUID.randomUUID().toString();}");
         Assertions.assertTrue(swapper.swap(message).isSuccess());
         Assertions.assertTrue(t.wrapperHello("world").length() > 30);

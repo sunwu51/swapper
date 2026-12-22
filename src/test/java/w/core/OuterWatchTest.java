@@ -16,7 +16,6 @@ import w.web.message.WatchMessage;
 
 import java.lang.instrument.Instrumentation;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -204,52 +203,86 @@ public class OuterWatchTest {
     }
 
     @Test
-    public void watchShouldLogOgnlValueFromThisRoot() {
-        String logId = "watch-ognl-" + System.nanoTime();
+    public void outerGroovyExposesLvtEvenWithScriptOnly() {
+        OuterWatchMessage msg = new OuterWatchMessage();
+        msg.setId("groovy-lvt");
+        msg.setSignature("w.core.WatchTarget#callOw1WithLocals");
+        msg.setInnerSignature("*#ow1");
+        msg.setPrintLvt(true);
+        msg.setScriptOnly(true);
+        msg.setGroovy("return [locals.a + locals.b, mdc.requestId, binding.hasVariable('ctx')].join('|')");
+        Assertions.assertTrue(swapper.swap(msg).isSuccess());
+        try {
+            MDC.put("requestId", "outer");
+            Assertions.assertEquals(31, target.callOw1WithLocals());
+        } finally {
+            MDC.clear();
+        }
+        Assertions.assertTrue(Global.readLogs(msg.getId(), 0, 20, 0).stream()
+                .map(log -> String.valueOf(log.get("content")))
+                .anyMatch(s -> s.equals("30|outer|true")));
+    }
+
+    @Test
+    public void outerGroovyUsesInnerArgumentsAndOuterTarget() {
+        OuterWatchMessage msg = new OuterWatchMessage();
+        msg.setId("groovy-outer");
+        msg.setSignature("w.core.WatchTarget#ow1");
+        msg.setInnerSignature("*#add");
+        msg.setGroovy("assert !binding.hasVariable('locals'); "
+                + "return [target.name, args[0], result, error, line != null, cost >= 0].join('|')");
+        msg.setScriptOnly(true);
+        target.name = "outer";
+        Assertions.assertTrue(swapper.swap(msg).isSuccess());
+        target.ow1(1, 2);
+        Assertions.assertTrue(Global.readLogs(msg.getId(), 0, 20, 0).stream()
+                .map(log -> String.valueOf(log.get("content")))
+                .anyMatch(s -> s.startsWith("outer|") && s.contains("|4.0|null|true|true") && !s.contains("req:")));
+    }
+
+    @Test
+    public void watchShouldLogGroovyValueFromThisRoot() {
+        String logId = "watch-groovy-" + System.nanoTime();
         long since = System.currentTimeMillis();
-        target.name = "watch-ognl-name";
+        target.name = "watch-groovy-name";
         WatchMessage msg = new WatchMessage();
         msg.setId(logId);
         msg.setSignature("w.core.WatchTarget#doubleMethodWithParams");
-        msg.setOgnl("name");
+        msg.setGroovy("target.name");
 
         Assertions.assertTrue(swapper.swap(msg).isSuccess());
         target.doubleMethodWithParams(0.1);
 
         Assertions.assertTrue(Global.readLogs(logId, since, 20, 0).stream()
                 .map(log -> String.valueOf(log.get("content")))
-                .anyMatch(content -> content.contains("ognl:watch-ognl-name")));
+                .anyMatch(content -> content.contains("groovy:watch-groovy-name")));
     }
 
     @Test
-    public void outerWatchShouldLogOgnlValueFromThisRoot() {
-        String logId = "outer-watch-ognl-" + System.nanoTime();
+    public void outerWatchShouldLogGroovyValueFromThisRoot() {
+        String logId = "outer-watch-groovy-" + System.nanoTime();
         long since = System.currentTimeMillis();
-        target.name = "outer-watch-ognl-name";
+        target.name = "outer-watch-groovy-name";
         OuterWatchMessage msg = new OuterWatchMessage();
         msg.setId(logId);
         msg.setSignature("w.core.WatchTarget#ow1");
         msg.setInnerSignature("*#add");
-        msg.setOgnl("name");
+        msg.setGroovy("target.name");
 
         Assertions.assertTrue(swapper.swap(msg).isSuccess());
         target.ow1(1, 2);
 
         Assertions.assertTrue(Global.readLogs(logId, since, 20, 0).stream()
                 .map(log -> String.valueOf(log.get("content")))
-                .anyMatch(content -> content.contains("ognl:outer-watch-ognl-name")));
+                .anyMatch(content -> content.contains("groovy:outer-watch-groovy-name")));
     }
 
     @Test
-    public void outerWatchShouldExposeDefaultAndCustomOgnlVariables() {
+    public void outerWatchShouldExposeGroovyArgumentsAndResult() {
         OuterWatchMessage msg = new OuterWatchMessage();
         msg.setSignature("w.core.WatchTarget#ow1");
         msg.setInnerSignature("*#add");
-        Map<String, String> variables = new LinkedHashMap<>();
-        variables.put("sum", "@w.Global@stash(\"outer-res\", #res)");
-        variables.put("firstArg", "@w.Global@stash(\"outer-first\", #req[0])");
-        msg.setVariables(variables);
-        msg.setOgnl("#sum");
+        msg.setGroovy("w.Global.stash('outer-first', args[0]); return w.Global.stash('outer-res', result)");
 
         Assertions.assertTrue(swapper.swap(msg).isSuccess());
         target.ow1(1, 2);

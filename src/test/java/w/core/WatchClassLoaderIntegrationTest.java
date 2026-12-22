@@ -157,21 +157,116 @@ class WatchClassLoaderIntegrationTest {
     }
 
     @Test
-    void originalThrowableIdentitySurvivesListenerAndOgnlFailures() throws Exception {
-        byte[] bytes = TestLoaders.classBytes("w/core/LoaderWatchTarget.class");
-        Class<?> targetClass = new TestLoaders.NullParentLoader(bytes).loadClass("w.core.LoaderWatchTarget");
-        Object target = targetClass.newInstance();
-        WatchMessage message = message("loader-throw-" + System.nanoTime());
-        message.setSignature("w.core.LoaderWatchTarget#fail");
-        message.setClassLoaderHash(ClassTargetResolver.identityHash(targetClass.getClassLoader()));
-        message.setOgnl("missing.property.call()");
+    void concurrentStaticWatchSurvivesUnloadingWhileScriptsRun() throws Exception {
+        Class<?> type = new TestLoaders.NullParentLoader(TestLoaders.classBytes("w/core/LoaderWatchTarget.class"))
+                .loadClass("w.core.LoaderWatchTarget");
+        Method echo = type.getMethod("concurrentEcho", String.class, CountDownLatch.class, CountDownLatch.class);
+        WatchMessage watch = message("groovy-concurrent");
+        watch.setClassLoaderHash(ClassTargetResolver.identityHash(type.getClassLoader()));
+        watch.setSignature("w.core.LoaderWatchTarget#concurrentEcho");
+        watch.setScriptOnly(true);
+        watch.setGroovy("assert target == null; saved = args[0]; args[1].countDown(); "
+                + "assert args[2].await(10, java.util.concurrent.TimeUnit.SECONDS); return saved + ':' + result");
+        SwapResult installed = Swapper.getInstance().swap(watch);
+        Assertions.assertTrue(installed.isSuccess(), installed.getMessage());
+        CountDownLatch entered = new CountDownLatch(2);
+        CountDownLatch release = new CountDownLatch(1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Future<Object> a = pool.submit(() -> echo.invoke(null, "a", entered, release));
+            java.util.concurrent.Future<Object> b = pool.submit(() -> echo.invoke(null, "b", entered, release));
+            Assertions.assertTrue(entered.await(10, TimeUnit.SECONDS));
+            Global.deleteTransformer(installed.getTransformerId());
+            Assertions.assertFalse(DiagnosticRuntime.isRegistered(installed.getTransformerId().toString()));
+            release.countDown();
+            Assertions.assertEquals("a", a.get(10, TimeUnit.SECONDS));
+            Assertions.assertEquals("b", b.get(10, TimeUnit.SECONDS));
+            List<Map<String, Object>> logs = Global.readLogs(watch.getId(), 0, 20, 0);
+            for (String value : new String[]{"a:a", "b:b"}) {
+                Assertions.assertTrue(logs.stream().anyMatch(log ->
+                        value.equals(log.get("content"))));
+            }
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+    }
 
-        Assertions.assertTrue(Swapper.getInstance().swap(message).isSuccess());
-        Method fail = targetClass.getMethod("fail", String.class);
-        InvocationTargetException invocation = Assertions.assertThrows(
-                InvocationTargetException.class, () -> fail.invoke(target, "original"));
-        Assertions.assertEquals(IllegalStateException.class, invocation.getCause().getClass());
-        Assertions.assertEquals("original", invocation.getCause().getMessage());
+    @Test
+    void groovyWatchesShareCallSiteButNotBindingsAndSuppressReentry() throws Exception {
+        Class<?> type = new TestLoaders.NullParentLoader(TestLoaders.classBytes("w/core/LoaderWatchTarget.class"))
+                .loadClass("w.core.LoaderWatchTarget");
+        Object target = type.newInstance();
+        String hash = ClassTargetResolver.identityHash(type.getClassLoader());
+        WatchMessage first = message("groovy-first");
+        first.setClassLoaderHash(hash);
+        first.setGroovy("if (args[0] == 'hide') return skip(); saved = target.echo('nested'); return saved");
+        first.setScriptOnly(true);
+        WatchMessage second = message("groovy-second");
+        second.setClassLoaderHash(hash);
+        second.setPrintFormat(2);
+        second.setGroovy("assert !binding.hasVariable('saved'); return result");
+        Assertions.assertTrue(Swapper.getInstance().swap(first).isSuccess());
+        Assertions.assertTrue(Swapper.getInstance().swap(second).isSuccess());
+        Method echo = type.getMethod("echo", String.class);
+        Assertions.assertEquals("echo:show", echo.invoke(target, "show"));
+        Assertions.assertEquals("echo:hide", echo.invoke(target, "hide"));
+        List<Map<String, Object>> logs = Global.readLogs(first.getId(), 0, 20, 0);
+        Assertions.assertEquals(1, logs.size());
+        Assertions.assertEquals("echo:nested", logs.get(0).get("content"));
+        logs = Global.readLogs(second.getId(), 0, 20, 0);
+        Assertions.assertEquals(2, logs.size());
+        Assertions.assertTrue(logs.stream().allMatch(log -> log.get("content").toString().contains("groovy:echo:")));
+    }
+
+    @Test
+    void scriptOnlyPrintsTextVerbatimAndFormatsObjects() throws Exception {
+        Class<?> type = new TestLoaders.NullParentLoader(TestLoaders.classBytes("w/core/LoaderWatchTarget.class"))
+                .loadClass("w.core.LoaderWatchTarget");
+        Object target = type.newInstance();
+        Method echo = type.getMethod("echo", String.class);
+        for (int format : new int[]{1, 2}) {
+            WatchMessage watch = message("groovy-output-" + format);
+            watch.setClassLoaderHash(ClassTargetResolver.identityHash(type.getClassLoader()));
+            watch.setScriptOnly(true);
+            watch.setPrintFormat(format);
+            watch.setGroovy("if (args[0] == 'map') return [id:42]; "
+                    + "if (args[0] == 'null') return null; "
+                    + "if (args[0] == 'text') return 'a\"b\\nc'; return \"value=$result\"");
+            SwapResult installed = Swapper.getInstance().swap(watch);
+            Assertions.assertTrue(installed.isSuccess(), installed.getMessage());
+            for (String arg : new String[]{"text", "interpolation", "map", "null"}) {
+                echo.invoke(target, arg);
+            }
+            List<Map<String, Object>> logs = Global.readLogs(watch.getId(), 0, 20, 0);
+            Assertions.assertEquals(4, logs.size());
+            Assertions.assertEquals("a\"b\nc", logs.get(0).get("content"));
+            Assertions.assertEquals("value=echo:interpolation", logs.get(1).get("content"));
+            Assertions.assertEquals(format == 1 ? "{id=42}" : Global.toJson(java.util.Collections.singletonMap("id", 42), 3),
+                    logs.get(2).get("content"));
+            Assertions.assertEquals("null", logs.get(3).get("content"));
+            Global.deleteTransformer(installed.getTransformerId());
+        }
+    }
+
+    @Test
+    void groovyFailuresDoNotReplaceApplicationExceptions() throws Exception {
+        Class<?> type = new TestLoaders.NullParentLoader(TestLoaders.classBytes("w/core/LoaderWatchTarget.class"))
+                .loadClass("w.core.LoaderWatchTarget");
+        Object target = type.newInstance();
+        WatchMessage watch = message("groovy-throw");
+        watch.setSignature("w.core.LoaderWatchTarget#fail");
+        watch.setClassLoaderHash(ClassTargetResolver.identityHash(type.getClassLoader()));
+        watch.setGroovy("if (");
+        Assertions.assertFalse(Swapper.getInstance().swap(watch).isSuccess());
+        watch.setScriptOnly(true);
+        watch.setGroovy("throw new RuntimeException('script saw ' + error.message)");
+        Assertions.assertTrue(Swapper.getInstance().swap(watch).isSuccess());
+        InvocationTargetException thrown = Assertions.assertThrows(InvocationTargetException.class,
+                () -> type.getMethod("fail", String.class).invoke(target, "original"));
+        Assertions.assertEquals("original", thrown.getCause().getMessage());
+        Assertions.assertTrue(Global.readLogs(watch.getId(), 0, 20, 0).stream()
+                .anyMatch(log -> log.get("content").toString().startsWith("groovy error: java.lang.RuntimeException: script saw original")));
     }
 
     @Test
@@ -204,9 +299,8 @@ class WatchClassLoaderIntegrationTest {
         Object target = targetClass.newInstance();
         WatchMessage message = message("loader-reset-" + System.nanoTime());
         message.setSignature("w.core.LoaderWatchTarget#waitOn");
+        message.setGroovy("return args[0].getCount()");
         message.setClassLoaderHash(ClassTargetResolver.identityHash(targetClass.getClassLoader()));
-        message.setVariables(java.util.Collections.singletonMap("captured", "#req[0].getCount()"));
-        message.setOgnl("#captured");
         SwapResult installed = Swapper.getInstance().swap(message);
         Assertions.assertTrue(installed.isSuccess());
         UUID transformerId = installed.getTransformerId();

@@ -13,8 +13,6 @@ import w.web.message.WatchMessage;
 
 import java.lang.instrument.Instrumentation;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 /**
  * @author Frank
@@ -125,14 +123,39 @@ public class WatchTest {
     }
 
     @Test
-    public void watchShouldExposeDefaultAndCustomOgnlVariables() {
+    public void watchLibraryFunctionRunsOnCallerThread() throws Exception {
+        String logId = "library-watch-" + System.nanoTime();
+        GroovyLibraries.publish("watchHelpers",
+                "def threadName(){w.Global.stash('library-thread',Thread.currentThread().name); return Thread.currentThread().name};"
+                + "def unused(){w.Global.stash('library-unused',true)}",
+                WatchTarget.class.getClassLoader());
+        try {
+            WatchMessage msg = new WatchMessage();
+            msg.setSignature("w.core.WatchTarget#doubleMethodWithParams");
+            msg.setId(logId);
+            msg.setGroovy("return watchHelpers.threadName()");
+            Assertions.assertTrue(swapper.swap(msg).isSuccess());
+            long since = System.currentTimeMillis();
+            Thread caller = new Thread(() -> target.doubleMethodWithParams(0.25), "library-test-caller");
+            caller.start();
+            caller.join(5000);
+            Assertions.assertFalse(caller.isAlive());
+            Assertions.assertEquals("library-test-caller", Global.stash("library-thread"));
+            Assertions.assertNull(Global.stash("library-unused"));
+            Assertions.assertTrue(Global.readLogs(logId, since, 20, 0).stream()
+                    .map(log -> String.valueOf(log.get("content")))
+                    .anyMatch(content -> content.contains("groovy:") && content.contains("library-test-caller")));
+        } finally {
+            Global.reset();
+            GroovyLibraries.unload("watchHelpers");
+        }
+    }
+
+    @Test
+    public void watchShouldExposeGroovyArgumentsAndResult() {
         WatchMessage msg = new WatchMessage();
         msg.setSignature("w.core.WatchTarget#doubleMethodWithParams");
-        Map<String, String> variables = new LinkedHashMap<>();
-        variables.put("firstArg", "@w.Global@stash(\"watch-first\", #req[0][0])");
-        variables.put("returnValue", "@w.Global@stash(\"watch-res\", #res)");
-        msg.setVariables(variables);
-        msg.setOgnl("#returnValue");
+        msg.setGroovy("w.Global.stash('watch-first', args[0][0]); return w.Global.stash('watch-res', result)");
 
         Assertions.assertTrue(swapper.swap(msg).isSuccess());
         target.doubleMethodWithParams(0.25);
@@ -142,10 +165,10 @@ public class WatchTest {
     }
 
     @Test
-    public void watchShouldExposeExceptionOgnlVariable() {
+    public void watchShouldExposeGroovyException() {
         WatchMessage msg = new WatchMessage();
         msg.setSignature("w.core.WatchTarget#readFile");
-        msg.setOgnl("@w.Global@stash(\"watch-exp\", #exp.getClass().getName())");
+        msg.setGroovy("w.Global.stash(\"watch-exp\", error.getClass().getName())");
 
         Assertions.assertTrue(swapper.swap(msg).isSuccess());
         try {
@@ -165,7 +188,7 @@ public class WatchTest {
         WatchMessage msg = new WatchMessage();
         msg.setId(logId);
         msg.setSignature("w.core.WatchTarget#mutateArgument");
-        msg.setOgnl("@w.Global@stash(\"watch-exit-arg\", #req[0].name)");
+        msg.setGroovy("w.Global.stash(\"watch-exit-arg\", args[0].name)");
 
         Assertions.assertTrue(swapper.swap(msg).isSuccess());
         Assertions.assertEquals("after-watch", target.mutateArgument(input, "after-watch"));

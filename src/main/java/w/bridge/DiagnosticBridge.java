@@ -1,10 +1,28 @@
 package w.bridge;
 
+import java.lang.invoke.MethodHandle;
+import java.util.concurrent.ConcurrentHashMap;
+
 /**
  * JDK-only bridge. Diagnostic callback failures never affect application control flow.
  */
 public final class DiagnosticBridge {
     private static volatile DiagnosticListener listener;
+
+    // Replacement callbacks intentionally propagate exceptions, unlike diagnostic callbacks.
+    private static final ConcurrentHashMap<String, MethodHandle> REPLACEMENTS = new ConcurrentHashMap<>();
+
+    public static void registerReplacement(String id, MethodHandle handle) {
+        REPLACEMENTS.put(id, handle);
+    }
+
+    public static MethodHandle replacement(String id) {
+        return REPLACEMENTS.get(id);
+    }
+
+    public static void removeReplacement(String id) {
+        REPLACEMENTS.remove(id);
+    }
 
     private DiagnosticBridge() {
     }

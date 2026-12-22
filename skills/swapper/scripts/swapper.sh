@@ -7,11 +7,11 @@ Usage: swapper.sh [option] [jsonParam]
 
 Options:
   --tools --watch --outer-watch --trace --logs --decompile
-  --find-subclasses --list-classloaders --list --eval --exec --change-body
+  --find-subclasses --list-classloaders --list --eval --groovy-library --exec --change-body
   --change-result --replace-class --delete --reset
 
 Set SWAPPER_URL to override http://127.0.0.1:8000/mcp.
-Write options (--eval, --exec, --change-body, --change-result, --replace-class)
+Write options (--eval, --exec, --change-body, --change-result, --replace-class, --groovy-library)
 require SWAPPER_CONFIRM=YES after user confirmation.
 EOF
 }
@@ -32,6 +32,7 @@ case "$option" in
   --decompile) method="tools/call"; tool="decompile" ;;
   --find-subclasses) method="tools/call"; tool="find_subclasses" ;;
   --list-classloaders) method="tools/call"; tool="list_classloaders" ;;
+  --groovy-library) method="tools/call"; tool="groovy_library" ;;
   --list) method="tools/call"; tool="list_transformers" ;;
   --eval) method="tools/call"; tool="eval" ;;
   --exec) method="tools/call"; tool="exec" ;;
@@ -44,7 +45,7 @@ case "$option" in
 esac
 
 case "$option" in
-  --eval|--exec|--change-body|--change-result|--replace-class)
+  --eval|--exec|--change-body|--change-result|--replace-class|--groovy-library)
     if [[ "${SWAPPER_CONFIRM:-}" != "YES" ]]; then
       echo "${option} may execute or change code in the target JVM. Obtain user confirmation, then rerun with SWAPPER_CONFIRM=YES." >&2
       exit 77

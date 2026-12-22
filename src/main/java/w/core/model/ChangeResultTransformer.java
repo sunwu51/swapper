@@ -27,6 +27,8 @@ import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TryCatchBlockNode;
 import org.objectweb.asm.tree.VarInsnNode;
 import w.Global;
+import w.core.asm.GroovyChangeCode;
+import w.core.asm.PendingStack;
 import w.core.compiler.WCompiler;
 import w.util.IOUtils;
 import w.core.constant.Codes;
@@ -75,7 +77,7 @@ import static org.objectweb.asm.Opcodes.RETURN;
  * @date 2023/12/21 13:46
  */
 @Data
-public class ChangeResultTransformer extends BaseClassTransformer {
+public class ChangeResultTransformer extends ChangeTransformer {
 
     @JSONField(serialize = false, deserialize = false)
     transient ChangeResultMessage message;
@@ -88,8 +90,6 @@ public class ChangeResultTransformer extends BaseClassTransformer {
 
     String innerMethod;
 
-    int mode;
-
     boolean includeNested;
 
     private final Map<String, Set<String>> targetMethods = new LinkedHashMap<>();
@@ -97,6 +97,7 @@ public class ChangeResultTransformer extends BaseClassTransformer {
     private final List<ChangeResultResult.EnhancedCall> enhancedCalls = new ArrayList<>();
 
     public ChangeResultTransformer(ChangeResultMessage message) {
+        super(message.getMode(), message.getBody());
         this.className = message.getClassName();
         this.method = message.getMethod();
         this.paramTypes = message.getParamTypes();
@@ -104,7 +105,6 @@ public class ChangeResultTransformer extends BaseClassTransformer {
         this.innerClassName = message.getInnerClassName();
         this.message = message;
         this.traceId = message.getId();
-        this.mode = message.getMode();
         this.includeNested = message.isIncludeNested();
         addTargetMethod(className, method);
     }
@@ -141,7 +141,7 @@ public class ChangeResultTransformer extends BaseClassTransformer {
         if (mode == Codes.CHANGE_RESULT_MODE_USE_JAVASSIST) {
             // use javassist $_=xxx to change result
             result = changeResultByJavassist(origin, currentClassName);
-        } else if (mode == Codes.CHANGE_RESULT_MODE_USE_ASM) {
+        } else if (mode == Codes.CHANGE_RESULT_MODE_USE_ASM || usesGroovy()) {
             // use asm
             result = changeResultByASM(origin, currentClassName);
         }
@@ -416,15 +416,18 @@ public class ChangeResultTransformer extends BaseClassTransformer {
                 .collect(Collectors.toList());
     }
 
+    private boolean matchesInnerCall(MethodInsnNode call) {
+        return call.name.equals(innerMethod)
+                && ("*".equals(innerClassName) || call.owner.replace('/', '.').equals(innerClassName));
+    }
+
     private boolean applyReplacement(ClassNode classNode, MethodNode outerNode, boolean failIfNoMatch) throws CompileException, IOException {
         Set<String> distinctMethod = new HashSet<>();
         AtomicReference<MethodInsnNode> methodInsnRef = new AtomicReference<>();
         for (AbstractInsnNode it : outerNode.instructions.toArray()) {
             if (it instanceof MethodInsnNode) {
                 MethodInsnNode item = (MethodInsnNode) it;
-                if (item.name.equals(innerMethod) && (
-                        item.owner.replace("/", ".").equals(innerClassName) || "*".equals(innerClassName))
-                ) {
+                if (matchesInnerCall(item)) {
                     String methodCode = item.getOpcode() + "#" + item.owner + "#" + item.name + "#" + item.desc;
                     distinctMethod.add(methodCode);
                     methodInsnRef.compareAndSet(null, item);
@@ -442,7 +445,29 @@ public class ChangeResultTransformer extends BaseClassTransformer {
             return false;
         }
         MethodInsnNode methodInsn = methodInsnRef.get();
+        if (usesGroovy()) {
+            if ((classNode.version & 0xffff) < 51) {
+                throw new IllegalArgumentException("Groovy ChangeResult requires Java 7+ class files");
+            }
+            int line = -1;
+            for (AbstractInsnNode instruction : outerNode.instructions.toArray()) {
+                if (instruction instanceof LineNumberNode) {
+                    line = ((LineNumberNode) instruction).line;
+                } else if (instruction instanceof MethodInsnNode) {
+                    MethodInsnNode call = (MethodInsnNode) instruction;
+                    if (matchesInnerCall(call)) {
+                        recordEnhancedCall(outerNode, call, line);
+                        GroovyChangeCode.replaceCall(outerNode, call, uuid.toString());
+                    }
+                }
+            }
+            return true;
+        }
         MethodNode replacementNode = getReplacementMethodNode(methodInsn.getOpcode() == INVOKESTATIC, methodInsn.owner, methodInsn.desc);
+        // exception handlers clear the operand stack, so values below the call must be saved around the body
+        Map<AbstractInsnNode, PendingStack> pendingStacks = replacementNode.tryCatchBlocks.isEmpty()
+                ? Collections.emptyMap()
+                : PendingStack.analyze(classNode, outerNode, this::matchesInnerCall);
         // replace the innerMethod with the replacement
         InsnList list = new InsnList();
         int curMaxLocals = outerNode.maxLocals;
@@ -453,12 +478,13 @@ public class ChangeResultTransformer extends BaseClassTransformer {
             }
             if (instruction instanceof MethodInsnNode) {
                 MethodInsnNode mnode = (MethodInsnNode) instruction;
-                if (mnode.name.equals(innerMethod) && (
-                        mnode.owner.replace("/", ".").equals(innerClassName) || "*".equals(innerClassName))
-                ) {
+                if (matchesInnerCall(mnode)) {
                     recordEnhancedCall(outerNode, mnode, currentLine);
                     int[] indexes = transArgsToVars(replacementNode.desc, curMaxLocals, list);
                     int resVarIndex = indexes[indexes.length - 1];
+                    PendingStack pendingStack = pendingStacks.getOrDefault(mnode, PendingStack.empty());
+                    int pendingVarIndex = curMaxLocals + replacementNode.maxLocals;
+                    pendingStack.save(list, pendingVarIndex);
                     Map<LabelNode, LabelNode> labels = new HashMap<>();
                     // clone all labels
                     for (AbstractInsnNode repInsn : replacementNode.instructions) {
@@ -508,21 +534,22 @@ public class ChangeResultTransformer extends BaseClassTransformer {
                         list.add(repInsn.clone(labels));
                     }
                     list.add(endLabel);
+                    pendingStack.restore(list, pendingVarIndex);
                     // push the result to stack
                     Type resType = Type.getReturnType(mnode.desc);
                     list.add(loadVar(resType, resVarIndex));
                     // update maxLocals for the next inline process
-                    curMaxLocals +=  replacementNode.maxLocals;
-                    // add try-catch
-                    replacementNode.tryCatchBlocks.stream().map(it -> new TryCatchBlockNode(
-                            labels.get(it.start), labels.get(it.end), labels.get(it.handler),
-                            it.type
-                    )).forEach(b -> {
-                        if (outerNode.tryCatchBlocks == null) {
-                            outerNode.tryCatchBlocks = new ArrayList<>();
-                        }
-                        outerNode.tryCatchBlocks.add(b);
-                    });
+                    curMaxLocals += replacementNode.maxLocals + pendingStack.size();
+                    // The JVM uses the first matching handler, so the inlined (innermost) ones must
+                    // precede the outer method's own handlers while keeping their relative order.
+                    List<TryCatchBlockNode> inlinedBlocks = replacementNode.tryCatchBlocks.stream()
+                            .map(it -> new TryCatchBlockNode(
+                                    labels.get(it.start), labels.get(it.end), labels.get(it.handler), it.type))
+                            .collect(Collectors.toList());
+                    if (outerNode.tryCatchBlocks == null) {
+                        outerNode.tryCatchBlocks = new ArrayList<>();
+                    }
+                    outerNode.tryCatchBlocks.addAll(0, inlinedBlocks);
                     continue;
                 }
             }

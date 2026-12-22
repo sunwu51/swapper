@@ -15,6 +15,7 @@ import org.objectweb.asm.tree.LocalVariableNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import w.Global;
+import w.core.WatchScript;
 import w.core.asm.WAdviceAdapter;
 import w.core.diagnostic.DiagnosticRuntime;
 import w.core.diagnostic.OuterWatchConfig;
@@ -71,11 +72,9 @@ public class OuterWatchTransformer extends BaseClassTransformer {
 
     boolean printLvt;
 
-    String ognl;
 
     int depthForJson;
 
-    Map<String, String> variables;
 
     private final Map<String, Set<String>> targetMethods = new LinkedHashMap<>();
 
@@ -92,17 +91,16 @@ public class OuterWatchTransformer extends BaseClassTransformer {
         this.traceId = watchMessage.getId();
         this.includeNested = watchMessage.isIncludeNested();
         this.printLvt = watchMessage.isPrintLvt();
-        this.ognl = watchMessage.getOgnl();
         this.depthForJson = watchMessage.getDepthForJson() <= 0 ? 3 : watchMessage.getDepthForJson();
-        this.variables = watchMessage.getVariables();
         addTargetMethod(this.className, this.method);
     }
 
-    public OuterWatchConfig config() {
+    public OuterWatchConfig config() throws Exception {
         String shortSignature = innerClassName.substring(innerClassName.lastIndexOf('.') + 1)
                 + "#" + innerMethod;
         return new OuterWatchConfig(uuid.toString(), traceId, shortSignature, printFormat,
-                ognl, depthForJson, printLvt, variables);
+                depthForJson, printLvt,
+                WatchScript.compile(message.getGroovy(), message.isScriptOnly(), getTargetClassLoader()));
     }
 
     @Override
@@ -586,6 +584,11 @@ public class OuterWatchTransformer extends BaseClassTransformer {
             return this.uuid.equals(((OuterWatchTransformer) other).getUuid());
         }
         return false;
+    }
+
+    @Override
+    public String groovySource() {
+        return message.getGroovy();
     }
 
     @Override

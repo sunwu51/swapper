@@ -2,6 +2,7 @@ package w.core;
 
 import lombok.Data;
 import w.Global;
+import w.core.asm.Tool;
 import w.util.JarInJarClassLoader;
 import w.util.SpringUtils;
 
@@ -14,6 +15,9 @@ import java.net.URLClassLoader;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.IdentityHashMap;
+import java.util.HashMap;
+import javax.script.ScriptEngine;
+import javax.script.ScriptContext;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -27,7 +31,7 @@ import static w.Attach.currentUrl;
 @Data
 public class GroovyBundle {
     private static final Map<ClassLoader, EngineContext> ENGINES = new IdentityHashMap<>();
-    private static JarInJarClassLoader groovyLibraryClassLoader;
+    private static ClassLoader groovyLibraryClassLoader;
 
     public static Object eval(String script) throws Exception {
         return eval(script, Global.getClassLoader());
@@ -37,13 +41,33 @@ public class GroovyBundle {
         if (script.startsWith("!")) {
             return executeCmd(Arrays.asList(script.substring(1).split(" ")));
         }
+        GroovyLibraries.prepare(targetClassLoader);
         EngineContext context = engineContext(targetClassLoader);
         synchronized (context) {
             Thread thread = Thread.currentThread();
             ClassLoader original = thread.getContextClassLoader();
             try {
                 thread.setContextClassLoader(context.classLoader);
-                return context.evalMethod.invoke(context.engine, script);
+                Map<String, Object> engineBindings = ((ScriptEngine) context.engine).getBindings(ScriptContext.ENGINE_SCOPE);
+                Map<String, Object> values = new HashMap<>(engineBindings);
+                values.put("ctx", SpringUtils.getSpringBootApplicationContext());
+                Map<String,String> mdc = Tool.getMdcContextMap(Tool.resolveMdcReader(targetClassLoader));
+                values.put("mdc", mdc == null ? new HashMap<String,String>() : mdc);
+                GroovyLibraries.Invocation libraries = GroovyLibraries.invocation(targetClassLoader, values);
+                libraries.bindAll();
+                Map<String, Object> saved = new HashMap<>();
+                for (String namespace : libraries.instances.keySet()) {
+                    if (engineBindings.containsKey(namespace)) saved.put(namespace, engineBindings.get(namespace));
+                    engineBindings.put(namespace, values.get(namespace));
+                }
+                try {
+                    return context.evalMethod.invoke(context.engine, script);
+                } finally {
+                    for (String namespace : libraries.instances.keySet()) {
+                        if (saved.containsKey(namespace)) engineBindings.put(namespace, saved.get(namespace));
+                        else engineBindings.remove(namespace);
+                    }
+                }
             } finally {
                 thread.setContextClassLoader(original);
             }
@@ -82,7 +106,15 @@ public class GroovyBundle {
         }
     }
 
-    private static synchronized JarInJarClassLoader groovyLibraryClassLoader() throws Exception {
+    static synchronized ClassLoader groovyLibraryClassLoader() throws Exception {
+        // Exploded builds have Maven dependencies on the class path instead of W-INF/lib.
+        if (groovyLibraryClassLoader == null && currentUrl().getPath().endsWith("/")) {
+            groovyLibraryClassLoader = new URLClassLoader(new URL[]{
+                    groovy.lang.Script.class.getProtectionDomain().getCodeSource().getLocation(),
+                    groovy.json.JsonOutput.class.getProtectionDomain().getCodeSource().getLocation(),
+                    org.codehaus.groovy.jsr223.GroovyScriptEngineImpl.class.getProtectionDomain().getCodeSource().getLocation()
+            }, ClassLoader.getSystemClassLoader().getParent());
+        }
         if (groovyLibraryClassLoader == null) {
             groovyLibraryClassLoader = new JarInJarClassLoader(
                     currentUrl(), "W-INF/lib", ClassLoader.getSystemClassLoader().getParent());
@@ -161,9 +193,15 @@ public class GroovyBundle {
     public static class WGroovyClassLoader extends URLClassLoader {
         private final ClassLoader delegate;
         private final ClassLoader agentClassLoader;
+        private final boolean preferTarget;
 
         public WGroovyClassLoader(ClassLoader parent, ClassLoader delegate) throws Exception {
-            super(new URL[]{currentUrl()}, parent);
+            this(parent, delegate, false);
+        }
+
+        WGroovyClassLoader(ClassLoader parent, ClassLoader delegate, boolean preferTarget) throws Exception {
+            super(preferTarget ? new URL[0] : new URL[]{currentUrl()}, parent);
+            this.preferTarget = preferTarget;
             this.delegate = delegate;
             this.agentClassLoader = GroovyBundle.class.getClassLoader();
         }
@@ -171,6 +209,13 @@ public class GroovyBundle {
         @Override
         public Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
             if (isAgentApiClass(name)) {
+                if (preferTarget && delegate != null) {
+                    try {
+                        return delegate.loadClass(name);
+                    } catch (ClassNotFoundException ignored) {
+                        // An isolated application may not see agent APIs.
+                    }
+                }
                 return agentClassLoader.loadClass(name);
             }
             try {

@@ -2,6 +2,7 @@ package w.core.diagnostic;
 
 import w.Global;
 import w.bridge.DiagnosticListener;
+import w.core.WatchScript;
 import w.core.asm.Tool;
 import w.core.model.OuterWatchTransformer;
 import w.core.model.TraceTransformer;
@@ -17,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Agent-side diagnostic implementation. Tokens retain stable configs across reset/delete.
  */
 public final class AgentDiagnosticListener implements DiagnosticListener {
+    private final ThreadLocal<Boolean> runningScript = new ThreadLocal<>();
     private final Map<String, WatchConfig> watchConfigs = new ConcurrentHashMap<>();
     private final Map<String, OuterWatchConfig> outerConfigs = new ConcurrentHashMap<>();
     private final Map<String, TraceConfig> traceConfigs = new ConcurrentHashMap<>();
@@ -53,7 +55,6 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         watchConfigs.remove(id);
         outerConfigs.remove(id);
         traceConfigs.remove(id);
-        Tool.unregisterOgnlVariables(id);
     }
 
     public boolean contains(String id) {
@@ -65,10 +66,11 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
     @Override
     public Object watchEnter(String id, Object[] args) {
         WatchConfig config = watchConfigs.get(id);
-        if (config == null) {
+        if (config == null || Boolean.TRUE.equals(runningScript.get())) {
             return null;
         }
-        String argsSnapshot = formatArgs(args, config.getPrintFormat(), config.getDepthForJson());
+        String argsSnapshot = config.getScript() != null && config.getScript().isScriptOnly()
+                ? null : formatArgs(args, config.getPrintFormat(), config.getDepthForJson());
         RequestUtils.fillCurThread(config.getTraceId());
         return new Token(config, argsSnapshot);
     }
@@ -87,6 +89,16 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
                 return;
             }
             Global.checkCountAndUnload(config.getId());
+            WatchScript script = config.getScript();
+            String extra = renderScript(script, target, args, result, throwable, cost, null, token.locals,
+                    config.getPrintFormat(), config.getDepthForJson());
+            if (extra == null) {
+                return;
+            }
+            if (script != null && script.isScriptOnly()) {
+                Global.info(extra);
+                return;
+            }
             StringBuilder message = new StringBuilder(config.getMethodSignature())
                     .append(", cost:").append(cost).append("ms, req:")
                     .append(token.argsSnapshot)
@@ -94,12 +106,7 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
                     .append(", throw:").append(format(throwable, config.getPrintFormat(), config.getDepthForJson()))
                     .append(", mdc:")
                     .append(Tool.getMdcContextMapString(config.getPrintFormat(), config.getDepthForJson()));
-            if (!isBlank(config.getOgnl())) {
-                message.append(", ognl:").append(Tool.getOgnlString(
-                        target, config.getOgnl(), config.getPrintFormat(), args, result, throwable,
-                        config.getDepthForJson(), config.getVariables()));
-            }
-            Global.info(message);
+            Global.info(message.append(extra));
         } finally {
             RequestUtils.clearRequestCtx();
         }
@@ -128,15 +135,16 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
     @Override
     public Object outerCallEnter(String id, Object[] args, String[] localNames, Object[] localValues) {
         OuterWatchConfig config = outerConfigs.get(id);
-        if (config == null) {
+        if (config == null || Boolean.TRUE.equals(runningScript.get())) {
             return null;
         }
-        String argsSnapshot = formatArgs(args, config.getPrintFormat(), config.getDepthForJson());
-        String localsSnapshot = config.isPrintLvt()
-                ? formatLocals(localNames, localValues, config.getPrintFormat(), config.getDepthForJson())
-                : null;
+        boolean scriptOnly = config.getScript() != null && config.getScript().isScriptOnly();
+        String argsSnapshot = scriptOnly ? null : formatArgs(args, config.getPrintFormat(), config.getDepthForJson());
+        Map<String, Object> locals = config.isPrintLvt() ? collectLocals(localNames, localValues) : null;
+        String localsSnapshot = locals != null && !locals.isEmpty() && !scriptOnly
+                ? format(locals, config.getPrintFormat(), config.getDepthForJson()) : null;
         RequestUtils.fillCurThread(config.getTraceId());
-        return new Token(config, argsSnapshot, localsSnapshot);
+        return new Token(config, argsSnapshot, localsSnapshot, config.getScript() == null ? null : locals);
     }
 
     @Override
@@ -150,6 +158,16 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         try {
             long cost = System.currentTimeMillis() - start;
             Global.checkCountAndUnload(config.getId());
+            WatchScript script = config.getScript();
+            String extra = renderScript(script, target, args, result, throwable, cost, line, token.locals,
+                    config.getPrintFormat(), config.getDepthForJson());
+            if (extra == null) {
+                return;
+            }
+            if (script != null && script.isScriptOnly()) {
+                Global.info(extra);
+                return;
+            }
             StringBuilder message = new StringBuilder("line: ").append(line)
                     .append(", ").append(config.getMethodSignature())
                     .append(", cost: ").append(cost).append("ms, req: ")
@@ -163,12 +181,7 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
                             ? null : format(throwable, config.getPrintFormat(), config.getDepthForJson()))
                     .append(", mdc: ")
                     .append(Tool.getMdcContextMapString(config.getPrintFormat(), config.getDepthForJson()));
-            if (!isBlank(config.getOgnl())) {
-                message.append(", ognl:").append(Tool.getOgnlString(
-                        target, config.getOgnl(), config.getPrintFormat(), args, result, throwable,
-                        config.getDepthForJson(), config.getVariables()));
-            }
-            Global.info(message);
+            Global.info(message.append(extra));
         } finally {
             RequestUtils.clearRequestCtx();
         }
@@ -230,6 +243,28 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         }
     }
 
+    // null suppresses the whole hit; a Groovy null result is formatted as the text "null".
+    private String renderScript(WatchScript script, Object target, Object[] args, Object result,
+                                Throwable error, long cost, Integer line, Map<String, Object> locals,
+                                int format, int depth) {
+        if (script == null) {
+            return "";
+        }
+        runningScript.set(true);
+        try {
+            Object value = script.execute(target, args, result, error, cost, line, locals);
+            if (value == WatchScript.skip()) {
+                return null;
+            }
+            String output = script.isTextResult(value) ? value.toString() : format(value, format, depth);
+            return script.isScriptOnly() ? output : ", groovy:" + output;
+        } catch (Throwable failure) {
+            return (script.isScriptOnly() ? "" : ", ") + "groovy error: " + failure;
+        } finally {
+            runningScript.remove();
+        }
+    }
+
     private String format(Object value, int printFormat, int depthForJson) {
         if (value == null) {
             return "null";
@@ -244,39 +279,37 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         }
     }
 
-    private String formatLocals(String[] names, Object[] values, int printFormat, int depthForJson) {
-        if (names == null || values == null || names.length == 0 || names.length != values.length) {
-            return null;
-        }
+    private Map<String, Object> collectLocals(String[] names, Object[] values) {
         Map<String, Object> locals = new LinkedHashMap<>();
+        if (names == null || values == null || names.length != values.length) {
+            return locals;
+        }
         for (int i = 0; i < names.length; i++) {
             locals.put(names[i], values[i]);
         }
-        return format(locals, printFormat, depthForJson);
+        return locals;
     }
 
     private String formatError(Throwable e) {
         return "render error: " + e.getClass().getSimpleName() + ": " + e.getMessage();
     }
 
-    private boolean isBlank(String value) {
-        return value == null || value.trim().isEmpty();
-    }
-
     private static final class Token {
         private final Object config;
         private final String argsSnapshot;
         private final String localsSnapshot;
+        private final Map<String, Object> locals;
 
         private Token(Object config) {
-            this(config, null, null);
+            this(config, null);
         }
 
         private Token(Object config, String argsSnapshot) {
-            this(config, argsSnapshot, null);
+            this(config, argsSnapshot, null, null);
         }
 
-        private Token(Object config, String argsSnapshot, String localsSnapshot) {
+        private Token(Object config, String argsSnapshot, String localsSnapshot, Map<String, Object> locals) {
+            this.locals = locals;
             this.config = config;
             this.argsSnapshot = argsSnapshot;
             this.localsSnapshot = localsSnapshot;

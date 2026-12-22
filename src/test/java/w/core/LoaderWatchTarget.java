@@ -5,6 +5,10 @@ import java.util.HashSet;
 import java.util.concurrent.CountDownLatch;
 
 public class LoaderWatchTarget {
+    public static String concurrentEcho(String value, CountDownLatch entered, CountDownLatch release) {
+        return value;
+    }
+
     public String echo(String value) {
         return "echo:" + value;
     }

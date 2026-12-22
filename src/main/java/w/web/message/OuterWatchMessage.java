@@ -2,8 +2,6 @@ package w.web.message;
 
 import lombok.Data;
 
-import java.util.Map;
-
 /**
  * Watch method message
  * @author Frank
@@ -30,7 +28,7 @@ public class OuterWatchMessage extends ClassTargetMessage implements RequestMess
 
     boolean printLvt;
 
-    String ognl;
+    String groovy;
 
-    Map<String, String> variables;
+    boolean scriptOnly;
 }

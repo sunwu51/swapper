@@ -40,8 +40,8 @@ The `.cmd` wrapper delegates JSON handling to the PowerShell included with suppo
 | Option | JSON parameters | Purpose |
 | --- | --- | --- |
 | `--tools` | `{}` | Show server-provided tool schemas. |
-| `--watch` | `{"signature":"pkg.Class#method","logId":"id","printFormat":2}` | Log method arguments, return value, exception, and duration on invocation. Optional: `classLoaderHash`, `minCost`, `depthForJson`, `ognl`, `variables`. |
-| `--outer-watch` | `{"signature":"pkg.Outer#method","innerSignature":"pkg.Inner#method","logId":"id"}` | Observe an inner call made from an outer method. Use `"*#method"` for an unknown/lambda inner owner. The synchronous result's `data.inspectedCalls` identifies matched source lines and outer/inner signatures; each entry also has an `outerDisplay` that maps synthetic `lambda$` methods back to their source method (e.g. `pkg.Outer#method[lambda$5]`). The call fails with "nothing was instrumented" when no call site matches. Optional: `classLoaderHash`, `includeNested`, `printLvt`, `printFormat`, `ognl`, `variables`. `includeNested` defaults to true and recursively scans nested lambdas and lambdas inside anonymous inner classes. |
+| `--watch` | `{"signature":"pkg.Class#method","logId":"id","printFormat":2}` | Log method arguments, return value, exception, and duration on invocation. Optional: `classLoaderHash`, `minCost`, `depthForJson`, `groovy`, `scriptOnly`. |
+| `--outer-watch` | `{"signature":"pkg.Outer#method","innerSignature":"pkg.Inner#method","logId":"id"}` | Observe an inner call made from an outer method. Use `"*#method"` for an unknown/lambda inner owner. The synchronous result's `data.inspectedCalls` identifies matched source lines and outer/inner signatures; each entry also has an `outerDisplay` that maps synthetic `lambda$` methods back to their source method (e.g. `pkg.Outer#method[lambda$5]`). The call fails with "nothing was instrumented" when no call site matches. Optional: `classLoaderHash`, `includeNested`, `printLvt`, `printFormat`, `groovy`, `scriptOnly`. `includeNested` defaults to true and recursively scans nested lambdas and lambdas inside anonymous inner classes. |
 | `--trace` | `{"signature":"pkg.Class#method","logId":"id"}` | Log the synchronous method-call path. Optional: `classLoaderHash`, `minCost`, `ignoreZero`, `includeNested`. |
 | `--logs` | `{"logId":"id","timeoutMs":5000,"maxLines":100}` | Read logs for one diagnostic correlation ID. Optional: `since`; `timeoutMs` is at most 30000. |
 | `--decompile` | `{"className":"pkg.Class","logId":"id"}` | Decompile a loaded class. The synchronous result includes source, line mapping, and `INVOKE*` call sites whose `outerSignature`/`innerSignature` can be passed to outer-watch; output is also available through `--logs`. Optional: `classLoaderHash`. |
@@ -50,8 +50,8 @@ The `.cmd` wrapper delegates JSON handling to the PowerShell included with suppo
 | `--list` | `{}` | List active transformers and their UUIDs. |
 | `--eval` | `{"body":"ctx.getBean(\"myBean\")","logId":"id"}` | Evaluate Groovy in the target JVM. Optional: `classLoaderHash`. For Spring, `ctx` is the detected ApplicationContext. Prefix body with `!` only for an intentionally requested host shell command. |
 | `--exec` | `{"body":"...Java source for w.Exec...","logId":"id"}` | Compile, install, and invoke `w.Exec` diagnostic code. Optional: `classLoaderHash`. Emit output with `Global.info(...)`. |
-| `--change-body` | `{"className":"pkg.Class","method":"method","paramTypes":["java.lang.String"],"body":"{ return \\"patched\\"; }"}` | Replace one method body. Optional: `classLoaderHash`, `mode`, `logId`. |
-| `--change-result` | `{"className":"pkg.Outer","method":"method","paramTypes":[],"innerClassName":"pkg.Inner","innerMethod":"call","body":"$_ = \\"patched\\";"}` | Replace/intercept a call result in an outer method. `classLoaderHash` selects the outer class. The synchronous result's `data.enhancedCalls` lists every replaced call site (line + outer/inner signatures); the call fails with "nothing was enhanced" when no call site matches. Optional: `classLoaderHash`, `mode`, `logId`, `includeNested`. `includeNested` defaults to true and recursively scans nested lambdas and lambdas inside anonymous inner classes so a buried inner call can be intercepted. |
+| `--change-body` | `{"className":"pkg.Class","method":"method","paramTypes":["java.lang.String"],"body":"return \\"patched\\""}` | Replace one method body with a Groovy script (default), or Java with `mode` 0 or 1. Optional: `classLoaderHash`, `mode`, `logId`. |
+| `--change-result` | `{"className":"pkg.Outer","method":"method","paramTypes":[],"innerClassName":"pkg.Inner","innerMethod":"call","body":"return \\"patched\\""}` | Replace/intercept a call result in an outer method with a Groovy script (default), or Java with `mode` 0 or 1. `classLoaderHash` selects the outer class. The synchronous result's `data.enhancedCalls` lists every replaced call site (line + outer/inner signatures); the call fails with "nothing was enhanced" when no call site matches. Optional: `classLoaderHash`, `mode`, `logId`, `includeNested`. `includeNested` defaults to true and recursively scans nested lambdas and lambdas inside anonymous inner classes so a buried inner call can be intercepted. |
 | `--replace-class` | `{"className":"pkg.Class","content":"<base64 class bytes>"}` | Replace a loaded class with base64-encoded `.class` bytes. Optional: `classLoaderHash`, `logId`. |
 | `--delete` | `{"uuid":"uuid","logId":"id"}` | Remove one transformer; obtain UUID from `--list`. |
 | `--reset` | `{"logId":"cleanup-id"}` | Remove all Swapper transformers and retransform affected classes. |
@@ -86,50 +86,115 @@ calls using the same loader but are not shared across loaders. When
 `w.core.*`, and `w.web.message.*` remain visible to both commands even when the
 selected application ClassLoader cannot load the agent jar directly.
 
-## Use OGNL with watch
+## Use Groovy with watch
 
-Use the optional `ognl` expression to inspect additional state when a watched
-call completes. The expression runs in the target thread and has these values:
+Use `groovy` for custom diagnostics. The agent compiles the
+script at installation against the selected target loader. Each qualifying exit
+runs synchronously on the application thread with a fresh script and binding.
+There is no interactive eval state or shell prefix. Static fields and live
+objects can still be shared. Use trusted, read-only scripts and avoid blocking.
 
-- `#root`: the current target method's `this` object, or `null` for a static
-  method. Access a property as `#root.orderId` or simply `orderId`.
-- `#req`: the method arguments as `Object[]`; use `#req[0]` for the first
-  argument.
-- `#res`: the returned value, or `null` when the method throws or returns
-  `void`.
-- `#exp`: the thrown `Throwable`, or `null` after a normal return.
-
-`variables` is an optional JSON object whose keys define custom OGNL variables
-and whose string values are OGNL expressions. The expressions are evaluated
-in entry order before `ognl`, with `#root`, `#req`, `#res`, and `#exp`
-available. Each completed entry is available to later entries and to the main
-expression as `#key`. Keep dependent entries in the required order.
-
-```sh
-skills/swapper/scripts/swapper.sh --watch '{
-  "signature":"com.example.OrderService#placeOrder",
-  "logId":"order-watch-ognl-001",
-  "variables":{
-    "order":"#req[0]",
-    "orderId":"#order.id",
-    "failed":"#exp != null"
-  },
-  "ognl":"#{\"service\": #root.getClass().getName(), \"orderId\": #orderId, \"result\": #res, \"failed\": #failed}",
-  "printFormat":2,
-  "depthForJson":3
-}'
+```json
+{
+  "signature": "com.example.OrderService#createOrder",
+  "logId": "order-groovy",
+  "groovy": "if (!error && cost < 100) return skip(); return [id: args[0]?.id, ms: cost, failure: error?.message]",
+  "scriptOnly": true,
+  "printFormat": 2
+}
 ```
 
-The final `ognl` value is appended to the runtime log. `printFormat: 1` uses
-`String.valueOf`; `printFormat: 2` serializes it as JSON and applies
-`depthForJson`. A custom-variable failure becomes an `ognl variable error: ...`
-string for that variable; a main-expression failure is logged as
-`ognl error: ...` without changing the target method's result or exception.
+Bindings include `target` (this or null), `args`, `result`, `error` and `cost` in
+milliseconds. Both tools bind `ctx` (detected Spring ApplicationContext or null)
+and `mdc` (a copy of the current thread's SLF4J MDC at exit, or an empty map).
+Only outer-watch with `printLvt: true` binds `locals`, including in script-only
+mode. It maps in-scope names to values captured before the inner call, or is
+empty without usable debug info. Object values are live references.
+For outer-watch, `target` is the enclosing receiver, `line` is the
+call site and the remaining values describe the inner call. Output is appended
+by default. With `scriptOnly: true` only the script output or script error is
+logged, without the normal `groovy:` result prefix. Errors keep `groovy error:`.
+Both modes print String and GString verbatim, even with JSON selected. Other
+values follow `printFormat` and `depthForJson`. Returning null logs null.
+Returning `skip()` suppresses the hit log but still consumes one hit. Watch
+callbacks triggered by a running script on the same thread are suppressed.
 
-For `--outer-watch`, `#req`, `#res`, and `#exp` describe the matched inner
-method call, while `#root` is the `this` object of the method containing that
-call. OGNL can invoke methods and mutate live state, so use read-only
-expressions unless the user explicitly confirms the intended side effect.
+## Manage Groovy function libraries
+
+Use the Web UI Library tab, TUI GroovyLibrary action, or the MCP
+`groovy_library` tool. The registry lives in the current target JVM's memory;
+the Web UI keeps a copy of each module in the browser so it can be published
+again after a restart. The source contains Groovy method
+definitions, not a script body to execute automatically. Only use trusted code.
+Validate compiles against the chosen classloader without invoking functions.
+Groovy compilation is not a security sandbox (compiler extensions may execute code).
+
+Example tool arguments to validate or publish a draft (change `action`):
+
+```json
+{"action":"publish","namespace":"demo","source":"def add(a,b) { a+b }; def threadName() { Thread.currentThread().name }"}
+```
+
+Use action `run` with the same draft plus `function: "add", args: [2,3]`.
+The result includes value (safe text), type and elapsedMs; compilation/runtime
+errors include an exception stack. Run is explicit and may have side effects.
+The HTTP request thread is not the observed business thread.
+Use `list` to retrieve sources, versions, available methods for the
+selected classloader. `unload` takes the namespace and fails, listing the
+transformers, while an active Watch or replacement script uses the module
+(directly or through another module). Delete those transformers first.
+`classLoaderHash` follows the same rules as Eval. Reload with `publish`; the old
+version stays active if a previously working classloader cannot compile the
+new one. Already-started script invocations keep their version. The current
+version of the module is passed into each new Eval, Watch or Groovy replacement
+binding, without carrying per-invocation Script state forward.
+
+In an Eval or Watch script, call `demo.add(2,3)`. Use normal Groovy
+expressions, e.g. `return [thread: demo.threadName()]`. Module identifiers cannot shadow reserved invocation variables.
+
+Example sources are under `examples/groovy-libraries`: Demo, OTEL
+(`Span.current()` from the target's OpenTelemetry API) and HTTP request
+(`RequestContextHolder` from the target's Spring Web). The latter two require
+the relevant target dependencies; a draft Run may return null because there
+is no active span/request on the management thread. Observe a real application
+hit to verify its context. In the Web UI choose an example, then Publish; call the registered function explicitly from the Watch Groovy script.
+
+## Use Groovy for replacements
+
+`--change-body` and `--change-result` default to `mode: 2`, a plain Groovy
+script in `body` without enclosing Java braces. For a Java body always pass
+`mode` explicitly (0 Javassist, 1 ASM): Java syntax such as `$1` or
+`$proceed()` installs as Groovy but fails when the method is called. Use these operations only for intentional
+changes to live behavior. The script is compiled at installation and runs on
+the calling thread with a fresh binding. Uncaught errors propagate to the
+caller; there is no automatic retry. Keep the transformer UUID for deletion.
+The compiled script class is
+named `SwapperReplacement_<UUID without dashes>`, so it can be decompiled by name.
+
+Change-body replaces the entire method. It binds `target` (this or null for
+static methods), `args`, `ctx` and `mdc`. Use the declared parameter types to
+select the overload. The original body does not run.
+
+```json
+{"className":"demo.Pricing","method":"price","paramTypes":["int"],"mode":2,"body":"return args[0] * 10"}
+```
+
+Change-result binds the inner receiver as `target` (null for static calls),
+the inner arguments as `args`, plus `ctx`, `mdc` and `proceed()`. Returning
+directly skips the original call. To invoke it, optionally edit elements of
+`args` using compatible types, then call `proceed()` as many times as needed.
+Each call invokes the original method with the current arguments. Consider
+side effects before calling repeatedly; retries are explicit script logic.
+Use a local variable for the result. The outer method continues normally.
+Requires Java 7+ outer class files. Constructor calls cannot be replaced.
+
+```json
+{"className":"demo.Cart","method":"total","paramTypes":[],"innerClassName":"demo.Pricing","innerMethod":"price","mode":2,"body":"if (args[0] == 0) return 0; def price = proceed(); return price + 1"}
+```
+
+Return a value compatible with the declared type. Void calls discard script
+results. A null primitive result raises an error. Calling the patched method
+again from its own replacement can cause recursion.
 
 ## Asynchronous watch workflow
 
@@ -161,7 +226,7 @@ skills/swapper/scripts/swapper.sh --logs '{"logId":"bean-001","timeoutMs":1000}'
 `--change-body`, `--change-result`, `--replace-class`, `--exec`, and `--eval`
 can change runtime behavior or execute code. Before any of them, explain the
 exact effect and ask the user to confirm. After confirmation, prefix the call
-with `SWAPPER_CONFIRM=YES`; the script rejects a write operation otherwise.
+with `SWAPPER_CONFIRM=YES`; the script rejects a write operation otherwise. The library wrapper `--groovy-library` also requires this flag because its actions may compile, execute or modify registered code.
 
 When debugging ends, always clean up active instrumentation, even when the
 investigation did not modify behavior:

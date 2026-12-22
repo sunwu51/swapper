@@ -4,7 +4,7 @@
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>w</groupId>
 	<artifactId>swapper</artifactId>
-	<version>0.0.22</version>
+	<version>0.0.23</version>
 	<name>swapper</name>
 	<description>swapper</description>
 	<properties>
@@ -78,7 +78,7 @@
 		<dependency>
 			<groupId>com.github.sunwu51</groupId>
 			<artifactId>fernflower</artifactId>
-			<version>v0.0.3</version>
+			<version>v0.0.5</version>
 		</dependency>
 		<dependency>
             <groupId>org.junit.jupiter</groupId>
