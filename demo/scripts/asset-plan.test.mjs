@@ -15,21 +15,23 @@ const saved = {
 };
 
 test("a new disk needs all installation assets", () => {
-  assert.deepEqual(planAssets(manifest, {}, null).paths, [
+  assert.deepEqual(planAssets(manifest, {}).paths, [
     ...manifest.apkFiles.map((name) => `apk/${name}`),
     "demo.jar", "swapper.jar",
   ]);
 });
 
-test("an unchanged saved disk needs no downloads, even if release lookup fails", () => {
-  for (const latest of ["v1", null]) {
-    assert.deepEqual(planAssets(manifest, saved, latest), { paths: [], metadata: {} });
-  }
+test("an unchanged saved disk needs no downloads", () => {
+  assert.deepEqual(planAssets(manifest, saved), { paths: [], metadata: {} });
 });
 
-test("a new Spring build only needs its JAR; a newer Swapper release is fetched by tag", () => {
-  const plan = planAssets({ ...manifest, demoHash: "updated" }, saved, "v2");
-  assert.deepEqual(plan.paths, ["demo.jar"]);
-  assert.equal(plan.metadata["swapper-version"], "v2");
-  assert.match(plan.metadata["swapper-download-url"], /\/v2\/swapper\.jar$/);
+test("a new Spring build only needs its JAR", () => {
+  assert.deepEqual(planAssets({ ...manifest, demoHash: "updated" }, saved).paths, ["demo.jar"]);
+});
+
+test("a saved disk switches to the deployed Swapper release", () => {
+  assert.deepEqual(planAssets({ ...manifest, swapperTag: "v2" }, saved), {
+    paths: ["swapper.jar"],
+    metadata: { "swapper-version": "v2" },
+  });
 });

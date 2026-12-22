@@ -4,6 +4,11 @@ on:
   push:
     branches: [master]
     paths: ["demo/**", ".github/workflows/demo-pages.yml"]
+  # The site bundles the latest release, so redeploy once a release may exist.
+  workflow_run:
+    workflows: [Build and Release]
+    types: [completed]
+    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -17,7 +22,10 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/master'
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -47,7 +55,7 @@ jobs:
         working-directory: demo
         env:
           DEMO_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
-          VITE_DEMO_REVISION: ${{ github.sha }}
+          VITE_DEMO_REVISION: ${{ github.sha }}-${{ github.run_id }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: demo/dist

@@ -45,10 +45,9 @@ export async function loadDistro(signal, onProgress) {
   return { image, runtime };
 }
 
-export function planAssets(runtime, installed, latestTag) {
+export function planAssets(runtime, installed) {
   const javaVersion = runtime.apkFiles.find((name) => name.startsWith("openjdk17-jre-headless-"));
   const demoVersion = runtime.demoHash || revision;
-  const swapperTag = latestTag || installed.swapperTag || runtime.swapperTag;
   const paths = [];
   const metadata = {};
   if (!installed.hasJava || installed.javaVersion !== javaVersion) {
@@ -59,22 +58,16 @@ export function planAssets(runtime, installed, latestTag) {
     paths.push("demo.jar");
     metadata["demo-version"] = demoVersion;
   }
-  if (installed.swapperTag !== swapperTag) {
-    metadata["swapper-version"] = swapperTag;
-    if (swapperTag === runtime.swapperTag) paths.push("swapper.jar");
-    else metadata["swapper-download-url"] =
-      `https://github.com/sunwu51/swapper/releases/download/${encodeURIComponent(swapperTag)}/swapper.jar`;
+  // Every release redeploys this site, so its copy is the version to run.
+  if (installed.swapperTag !== runtime.swapperTag) {
+    paths.push("swapper.jar");
+    metadata["swapper-version"] = runtime.swapperTag;
   }
   return { paths, metadata };
 }
 
 export async function prepareDemo(runtime, installed, signal, onProgress) {
-  const latest = await fetch("https://api.github.com/repos/sunwu51/swapper/releases/latest", {
-    cache: "no-store",
-    signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
-  }).then((r) => r.ok ? r.json() : null).catch(() => null);
-  signal.throwIfAborted();
-  const { paths, metadata } = planAssets(runtime, installed, latest?.tag_name);
+  const { paths, metadata } = planAssets(runtime, installed);
   if (paths.length === 0) return metadata;
   const total = paths.every((path) => runtime.sizes?.[path] > 0)
     ? paths.reduce((sum, path) => sum + runtime.sizes[path], 0)

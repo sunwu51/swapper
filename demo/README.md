@@ -9,8 +9,8 @@ Alpine boots from a small image and keeps its writable disk in the browser.
 The page checks the guest before downloading packages and JARs, and shows
 progress for the assets it needs. CI prefetches signed Alpine APKs, including
 `gcompat` for Swapper's glibc-linked ARM64 library.
-If the GitHub release check is unavailable, the demo keeps the installed Swapper
-version, or uses the Pages copy on first boot.
+The site is redeployed after every successful master build, including releases,
+and always runs the Swapper release it was deployed with.
 The script starts Spring on 8080 and attaches Swapper by PID. The lower pane
 opens port 8000 once HTTP is ready. Folding the webshell keeps Linux running.
 The example's `/hello` endpoint is available using **Call /hello**, or map port
@@ -26,7 +26,7 @@ installation. Use **Reset environment** to delete the local disk and start over.
 Requires a recent browser with WebAssembly JSPI (Chrome/Edge 137+ recommended),
 HTTPS or localhost, enough memory for a 1 GiB guest, and a working Wisp proxy.
 The proxy URL is configurable before startup. The kernel, signed APKs, Alpine root image, precompiled Spring JAR, and cached
-Swapper release are served by Pages. Guest-side fallback downloads use Wisp. No backend JVM
+Swapper release are served by Pages. No backend JVM
 or uploaded user data is needed. Keep the host tab open: mapped URLs work only in
 the browser running that VM. First startup may take several minutes.
 

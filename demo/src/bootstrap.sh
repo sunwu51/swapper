@@ -23,19 +23,10 @@ fi
 if [ -f /mnt/demo/swapper.jar ]; then
   install_file /mnt/demo/swapper.jar swapper.jar
   install_file /mnt/demo/swapper-version swapper-version
-elif [ -f /mnt/demo/swapper-download-url ]; then
-  printf '\n[demo] Downloading the updated Swapper release through Wisp…\n'
-  if curl --fail --location --retry 3 --connect-timeout 30 --max-time 300 "$(cat /mnt/demo/swapper-download-url)" -o swapper.jar.tmp; then
-    mv swapper.jar.tmp swapper.jar
-    install_file /mnt/demo/swapper-version swapper-version
-  elif [ -s swapper.jar ]; then
-    printf '\n[demo] Update unavailable; using the installed Swapper release.\n'
-  else
-    exit 1
-  fi
 else
   printf '\n[demo] Reusing installed Swapper…\n'
 fi
+printf '\n[demo] Swapper %s\n' "$(cat swapper-version)"
 test -s demo.jar && test -s swapper.jar
 sync
 # A persisted PID file can refer to an unrelated process after a reboot.
