@@ -134,7 +134,8 @@ public class WCompiler {
             return false;
         }
         boolean loadedAny = false;
-        if (!Global.allLoadedClasses.containsKey(pureClassName)) {
+        // The entrypoint is being decompiled, so it is loaded even if the class cache is not refreshed yet.
+        if (!pureClassName.equals(entrypoint) && !Global.allLoadedClasses.containsKey(pureClassName)) {
             try {
                 Class.forName(pureClassName, true, classLoader);
                 needReDecompile.set(true);

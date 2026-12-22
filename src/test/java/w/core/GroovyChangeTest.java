@@ -7,9 +7,11 @@ import org.junit.jupiter.api.Test;
 import w.Global;
 import w.bridge.DiagnosticBridge;
 import w.core.constant.Codes;
+import w.core.model.DecompileResult;
 import w.core.model.SwapResult;
 import w.web.message.ChangeBodyMessage;
 import w.web.message.ChangeResultMessage;
+import w.web.message.DecompileMessage;
 
 import java.util.Arrays;
 import java.util.function.IntUnaryOperator;
@@ -175,6 +177,26 @@ class GroovyChangeTest {
         apply(body("increment", "return null", "long"));
         assertThrows(IllegalArgumentException.class, () -> target.increment(1));
         assertFalse(Swapper.getInstance().swap(result("outer", "absent", "return 1", "long")).isSuccess());
+    }
+
+    private String decompileScript(SwapResult patch) {
+        DecompileMessage msg = new DecompileMessage();
+        msg.setClassName("SwapperReplacement_" + patch.getTransformerId().toString().replace("-", ""));
+        SwapResult decompiled = apply(msg);
+        return ((DecompileResult) decompiled.getData()).getSource();
+    }
+
+    @Test
+    void decompilesNewScriptOnFirstAttempt() {
+        String source = decompileScript(apply(result("nested", "name", "return proceed() + 'hello'")));
+        assertTrue(source.contains("\"hello\""), source);
+    }
+
+    @Test
+    void decompilesNewScriptWithClosureOnFirstAttempt() {
+        String source = decompileScript(apply(result("nested", "name",
+                "return [proceed()].collect { it + 'inside' }.first()")));
+        assertTrue(source.contains("\"inside\""), source);
     }
 
     @Test
