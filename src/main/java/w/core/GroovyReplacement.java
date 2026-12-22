@@ -35,18 +35,13 @@ public final class GroovyReplacement {
     public static final class Proceed {
         private final MethodHandle call;
         private final Object[] args;
-        private boolean called;
 
         private Proceed(MethodHandle call, Object[] args) {
             this.call = call;
             this.args = args;
         }
 
-        public synchronized Object call() throws Throwable {
-            if (called) {
-                throw new IllegalStateException("proceed() can only be called once per interception");
-            }
-            called = true;
+        public Object call() throws Throwable {
             return call.invokeWithArguments(args);
         }
     }

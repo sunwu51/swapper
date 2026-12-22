@@ -121,6 +121,12 @@ public class McpDispatcherTest {
                 .getString("description")
                 .contains("w.bridge.DiagnosticBridge.info"));
 
+        String groovyResultBody = changeResult.getJSONObject("inputSchema")
+                .getJSONObject("properties").getJSONObject("body").getString("description");
+        Assertions.assertTrue(groovyResultBody.contains("zero or more times"));
+        Assertions.assertTrue(groovyResultBody.contains("there is no automatic retry"));
+        Assertions.assertTrue(groovyResultBody.contains("script return value is discarded"));
+
         JSONObject eval = findTool(tools, "eval");
         Assertions.assertNotNull(eval);
         Assertions.assertTrue(eval.getString("description").contains("ctx.getBean"));

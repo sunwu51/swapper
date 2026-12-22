@@ -126,8 +126,9 @@ script in `body`, without enclosing Java braces. Java modes remain available
 (0 Javassist, 1 ASM). Omitting mode keeps the existing API defaults of 1 for
 change-body and 0 for change-result. Use these operations only for intentional
 changes to live behavior. The script is compiled at installation and runs on
-the calling thread with a fresh binding. Errors propagate to the caller without
-retry. Keep the transformer UUID for deletion. The compiled script class is
+the calling thread with a fresh binding. Uncaught errors propagate to the
+caller; there is no automatic retry. Keep the transformer UUID for deletion.
+The compiled script class is
 named `SwapperReplacement_<UUID without dashes>`, so it can be decompiled by name.
 
 Change-body replaces the entire method. It binds `target` (this or null for
@@ -141,7 +142,9 @@ select the overload. The original body does not run.
 Change-result binds the inner receiver as `target` (null for static calls),
 the inner arguments as `args`, plus `ctx`, `mdc` and `proceed()`. Returning
 directly skips the original call. To invoke it, optionally edit elements of
-`args` using compatible types, then call `proceed()` at most once per hit.
+`args` using compatible types, then call `proceed()` as many times as needed.
+Each call invokes the original method with the current arguments. Consider
+side effects before calling repeatedly; retries are explicit script logic.
 Use a local variable for the result. The outer method continues normally.
 Requires Java 7+ outer class files. Constructor calls cannot be replaced.
 

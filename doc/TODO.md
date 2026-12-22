@@ -44,7 +44,7 @@ return [orderId: args[0].id, costMs: cost, error: error?.message]
 
 - [x] 保留 Java 模式，分别定义 Groovy 方法体替换和调用结果替换的语义。覆盖原调用是否执行、基本类型拆箱、void、异常传播及撤销，避免重复执行业务调用。
 
-使用 `mode: 2` 时，`body` 为 Groovy 脚本。ChangeBody 直接替换方法体。ChangeResult 可以直接返回以跳过内层调用，也可以修改 `args` 后调用一次 `proceed()`。异常直接传给调用方。详见 [Groovy 替换示例](../skills/swapper/SKILL.md#use-groovy-for-replacements)。
+使用 `mode: 2` 时，`body` 为 Groovy 脚本。ChangeBody 直接替换方法体。ChangeResult 可以直接返回以跳过内层调用，也可以修改 `args` 后按需多次调用 `proceed()`。每次均使用当前参数，需自行评估副作用；未捕获的异常直接传给调用方，不自动重试。详见 [Groovy 替换示例](../skills/swapper/SKILL.md#use-groovy-for-replacements)。
 
 ## 2. Groovy 函数库与可选附加字段
 

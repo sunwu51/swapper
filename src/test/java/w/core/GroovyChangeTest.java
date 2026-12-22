@@ -30,6 +30,11 @@ class GroovyChangeTest {
         public String name() { return "before"; }
         public int fail() throws java.io.IOException { calls++; throw new java.io.IOException("original"); }
         public int outerFail() throws java.io.IOException { return fail(); }
+        public int flaky() throws java.io.IOException {
+            if (++calls == 1) { throw new java.io.IOException("first"); }
+            return 7;
+        }
+        public int outerFlaky() throws java.io.IOException { return flaky(); }
         public long twoCalls() { return increment(1) + increment(2); }
         public int viaInterface(IntUnaryOperator op) { return op.applyAsInt(4); }
         public String nested() { return ((java.util.function.Supplier<String>) () -> name()).get(); }
@@ -130,18 +135,40 @@ class GroovyChangeTest {
     }
 
     @Test
-    void validatesAndPropagatesWithoutRetrying() {
+    void validatesAndPropagatesScriptErrors() {
         assertFalse(Swapper.getInstance().swap(body("name", "if (")).isSuccess());
         assertEquals("before", target.name());
-        apply(result("outer", "increment", "proceed(); return proceed()", "long"));
-        assertThrows(IllegalStateException.class, () -> target.outer(1));
-        assertEquals(1, target.calls);
         apply(body("name", "throw new IllegalArgumentException('broken')"));
         assertEquals("broken", assertThrows(IllegalArgumentException.class, target::name).getMessage());
     }
 
     @Test
-    void keepsOriginalExceptionAndNeverRetries() {
+    void repeatedProceedUsesCurrentArguments() {
+        apply(result("outer", "increment", "def first = proceed(); args[0] = 8L; return first + proceed()", "long"));
+        assertEquals(21, target.outer(1));
+        assertEquals(2, target.calls);
+    }
+
+    @Test
+    void scriptCanExplicitlyRetryProceed() throws java.io.IOException {
+        apply(result("outerFlaky", "flaky", "try { return proceed() } catch (java.io.IOException e) { return proceed() }"));
+        assertEquals(7, target.outerFlaky());
+        assertEquals(2, target.calls);
+    }
+
+    @Test
+    void voidCallDiscardsExplicitScriptReturn() {
+        apply(result("outerVoid", "touch", "return 123"));
+        target.outerVoid();
+        assertEquals(0, target.calls);
+        Global.reset();
+        apply(result("outerVoid", "touch", "assert proceed() == null; proceed(); return 123"));
+        target.outerVoid();
+        assertEquals(2, target.calls);
+    }
+
+    @Test
+    void keepsOriginalExceptionAndNeverRetriesAutomatically() {
         apply(result("outerFail", "fail", "return proceed()"));
         assertEquals("original", assertThrows(java.io.IOException.class, target::outerFail).getMessage());
         assertEquals(1, target.calls);
