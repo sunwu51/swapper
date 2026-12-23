@@ -9,6 +9,7 @@ import lombok.Data;
 import org.codehaus.commons.compiler.CompileException;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodNode;
@@ -152,6 +153,10 @@ public class ChangeBodyTransformer extends ChangeTransformer {
             String descriptor = mn.desc;
             List<String> exceptions = mn.exceptions;
             StringBuilder m = new StringBuilder();
+            // The compiled instructions are copied as is, so the argument slots must match the target.
+            if ((mn.access & Opcodes.ACC_STATIC) != 0) {
+                m.append("static ");
+            }
             m.append(Type.getReturnType(descriptor).getClassName()).append(" ").append(method).append("(");
             Type[] params = Type.getArgumentTypes(descriptor);
             for (int i = 0; i < params.length; i++) {

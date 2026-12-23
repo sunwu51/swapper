@@ -102,4 +102,8 @@ public class ChangeTarget implements Runnable {
         };
         return result.get();
     }
+
+    public static String join(long id, String name) {
+        return id + name;
+    }
 }

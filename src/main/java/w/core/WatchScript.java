@@ -49,6 +49,19 @@ public final class WatchScript {
         if (locals != null) {
             values.put("locals", locals);
         }
+        return run(values);
+    }
+
+    /** A line hit has no call outcome, so args, result, error and cost stay unbound instead of misleading nulls. */
+    public Object executeAtLine(Object target, int line, Map<String, Object> locals) throws Throwable {
+        Map<String, Object> values = compiled.bindings(target, null);
+        values.remove("args");
+        values.put("line", line);
+        values.put("locals", locals);
+        return run(values);
+    }
+
+    private Object run(Map<String, Object> values) throws Throwable {
         values.put("skip", compiled.methodClosure(WatchScript.class, "skip"));
         return compiled.execute(values, Object.class);
     }

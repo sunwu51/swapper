@@ -16,6 +16,7 @@ import org.objectweb.asm.tree.LineNumberNode;
 import org.objectweb.asm.tree.LocalVariableNode;
 import org.objectweb.asm.tree.MethodNode;
 import w.bridge.DiagnosticBridge;
+import w.core.WatchScript;
 import w.core.diagnostic.DiagnosticRuntime;
 import w.core.diagnostic.LineWatchConfig;
 import w.web.message.LineWatchMessage;
@@ -32,9 +33,10 @@ public final class LineWatchTransformer extends BaseClassTransformer {
     private static final Method RESERVE = new Method("reserveLine", "(Ljava/lang/String;)Ljava/lang/Object;");
     private static final Method HIT = new Method("lineHit", "(Ljava/lang/Object;[Ljava/lang/String;[Ljava/lang/Object;)V");
     private final String method;
+    /** Null when the source line alone selects the overload. */
     private final String descriptor;
     private final int line;
-    private final LineWatchConfig config;
+    private final transient LineWatchMessage request;
 
     public LineWatchTransformer(LineWatchMessage request) {
         String signature = request.getSignature();
@@ -44,23 +46,34 @@ public final class LineWatchTransformer extends BaseClassTransformer {
         }
         className = signature.substring(0, split);
         method = signature.substring(split + 1);
-        descriptor = request.getDescriptor();
+        String requested = request.getDescriptor() == null ? "" : request.getDescriptor().trim();
+        descriptor = requested.isEmpty() ? null : requested;
         line = request.getLine();
-        if (descriptor == null || !descriptor.startsWith("(") || line < 1 || line > 65535) {
-            throw new IllegalArgumentException("Supply a JVM method descriptor and source line 1..65535");
+        if (descriptor != null && !descriptor.startsWith("(")) {
+            throw new IllegalArgumentException("descriptor must be a JVM method descriptor such as (I)V");
+        }
+        if (line < 1 || line > 65535) {
+            throw new IllegalArgumentException("line must be a source line 1..65535");
         }
         traceId = request.getId();
         limitHits(request.getMaxHit());
-        config = new LineWatchConfig(uuid, request);
+        this.request = request;
     }
 
-    public LineWatchConfig config() {
-        return config;
+    public LineWatchConfig config() throws Exception {
+        String groovy = request.getGroovy();
+        boolean scripted = groovy != null && !groovy.trim().isEmpty();
+        return new LineWatchConfig(uuid, request, WatchScript.compile(groovy, scripted, getTargetClassLoader()));
+    }
+
+    @Override
+    public String groovySource() {
+        return request.getGroovy();
     }
 
     @Override
     public String desc() {
-        return "LineWatch_" + className + "#" + method + descriptor + ":" + line;
+        return "LineWatch_" + className + "#" + method + (descriptor == null ? "" : descriptor) + ":" + line;
     }
 
     @Override
@@ -79,18 +92,23 @@ public final class LineWatchTransformer extends BaseClassTransformer {
         };
         reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
             private boolean found;
+            private boolean hasLines;
+            private boolean probed;
 
             @Override
             public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions) {
                 MethodVisitor out = super.visitMethod(access, name, desc, signature, exceptions);
-                if (!name.equals(method) || !desc.equals(descriptor)) {
+                if (!name.equals(method) || descriptor != null && !desc.equals(descriptor)) {
                     return out;
                 }
                 found = true;
                 return new MethodNode(Opcodes.ASM9, access, name, desc, signature, exceptions) {
                     @Override
                     public void visitEnd() {
-                        instrument(reader.getClassName(), this);
+                        for (AbstractInsnNode insn : instructions) {
+                            hasLines |= insn instanceof LineNumberNode;
+                        }
+                        probed |= instrument(reader.getClassName(), this);
                         accept(out);
                     }
                 };
@@ -101,6 +119,12 @@ public final class LineWatchTransformer extends BaseClassTransformer {
                 if (!found) {
                     throw new IllegalArgumentException("Method or descriptor not found: " + desc());
                 }
+                if (!hasLines) {
+                    throw new IllegalArgumentException("Missing LineNumberTable (compile with -g): " + desc());
+                }
+                if (!probed) {
+                    throw new IllegalArgumentException("Source line not found in method: " + desc());
+                }
                 super.visitEnd();
             }
         }, ClassReader.EXPAND_FRAMES);
@@ -108,15 +132,13 @@ public final class LineWatchTransformer extends BaseClassTransformer {
         return writer.toByteArray();
     }
 
-    private void instrument(String owner, MethodNode body) {
-        AnalyzerAdapter frame = new AnalyzerAdapter(owner, body.access, method, descriptor, null);
+    private boolean instrument(String owner, MethodNode body) {
+        AnalyzerAdapter frame = new AnalyzerAdapter(owner, body.access, method, body.desc, null);
         Map<AbstractInsnNode, InsnList> probes = new LinkedHashMap<>();
         boolean entry = true;
-        boolean hasLines = false;
         boolean pending = false;
         for (AbstractInsnNode insn : body.instructions) {
             if (insn instanceof LineNumberNode) {
-                hasLines = true;
                 pending = ((LineNumberNode) insn).line == line;
             } else if (pending && insn.getOpcode() >= 0) {
                 // Apply the frame and all labels at this PC first, including branch/handler targets.
@@ -138,13 +160,8 @@ public final class LineWatchTransformer extends BaseClassTransformer {
             }
             insn.accept(frame);
         }
-        if (!hasLines) {
-            throw new IllegalArgumentException("Missing LineNumberTable (compile with -g): " + desc());
-        }
-        if (probes.isEmpty()) {
-            throw new IllegalArgumentException("Source line not found in method: " + desc());
-        }
         probes.forEach(body.instructions::insertBefore);
+        return !probes.isEmpty();
     }
 
     private List<LocalVariableNode> liveVariables(MethodNode body, AbstractInsnNode insn, List<Object> frame) {
@@ -167,7 +184,7 @@ public final class LineWatchTransformer extends BaseClassTransformer {
             addArgument(body, live, slot++, "L" + owner + ";", "this");
         }
         int index = 0;
-        for (Type type : Type.getArgumentTypes(descriptor)) {
+        for (Type type : Type.getArgumentTypes(body.desc)) {
             addArgument(body, live, slot, type.getDescriptor(), "arg" + index++);
             slot += type.getSize();
         }

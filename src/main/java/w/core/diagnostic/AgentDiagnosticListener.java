@@ -61,15 +61,29 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
     @Override
     public Object reserveLine(String id) {
         LineWatchConfig config = lineConfigs.get(id);
-        return config != null && capturingLine.get() == null && config.reserve() ? config : null;
+        return config != null && capturingLine.get() == null && !Boolean.TRUE.equals(runningScript.get())
+                && config.reserve() ? config : null;
     }
 
     @Override
     public void lineHit(Object token, String[] names, Object[] values) {
+        LineWatchConfig config = (LineWatchConfig) token;
+        WatchScript script = config.getScript();
         capturingLine.set(true);
+        RequestUtils.fillCurThread(config.getTraceId());
         try {
-            ((LineWatchConfig) token).log(names, values);
+            if (script == null) {
+                Global.info(config.describe(names, values));
+                return;
+            }
+            Map<String, Object> locals = collectLocals(names, values);
+            String output = renderScript(script, config.getFormat(), config.getDepth(),
+                    () -> script.executeAtLine(locals.get("this"), config.getLine(), locals));
+            if (output != null) {
+                Global.info(output);
+            }
         } finally {
+            RequestUtils.clearRequestCtx();
             capturingLine.remove();
         }
     }
@@ -121,8 +135,8 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
             }
             Global.checkCountAndUnload(config.getId());
             WatchScript script = config.getScript();
-            String extra = renderScript(script, target, args, result, throwable, cost, null, token.locals,
-                    config.getPrintFormat(), config.getDepthForJson());
+            String extra = renderScript(script, config.getPrintFormat(), config.getDepthForJson(),
+                    () -> script.execute(target, args, result, throwable, cost, null, token.locals));
             if (extra == null) {
                 return;
             }
@@ -190,8 +204,8 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
             long cost = System.currentTimeMillis() - start;
             Global.checkCountAndUnload(config.getId());
             WatchScript script = config.getScript();
-            String extra = renderScript(script, target, args, result, throwable, cost, line, token.locals,
-                    config.getPrintFormat(), config.getDepthForJson());
+            String extra = renderScript(script, config.getPrintFormat(), config.getDepthForJson(),
+                    () -> script.execute(target, args, result, throwable, cost, line, token.locals));
             if (extra == null) {
                 return;
             }
@@ -298,15 +312,13 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
     }
 
     // null suppresses the whole hit; a Groovy null result is formatted as the text "null".
-    private String renderScript(WatchScript script, Object target, Object[] args, Object result,
-                                Throwable error, long cost, Integer line, Map<String, Object> locals,
-                                int format, int depth) {
+    private String renderScript(WatchScript script, int format, int depth, ScriptCall call) {
         if (script == null) {
             return "";
         }
         runningScript.set(true);
         try {
-            Object value = script.execute(target, args, result, error, cost, line, locals);
+            Object value = call.run();
             if (value == WatchScript.skip()) {
                 return null;
             }
@@ -346,6 +358,10 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
 
     private String formatError(Throwable e) {
         return "render error: " + e.getClass().getSimpleName() + ": " + e.getMessage();
+    }
+
+    private interface ScriptCall {
+        Object run() throws Throwable;
     }
 
     private static final class Token {

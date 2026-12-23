@@ -43,7 +43,7 @@ The `.cmd` wrapper delegates JSON handling to the PowerShell included with suppo
 | `--watch` | `{"signature":"pkg.Class#method","logId":"id","printFormat":2}` | Log method arguments, return value, exception, and duration on invocation. Optional: `classLoaderHash`, `maxHit`, `minCost`, `depthForJson`, `groovy`, `scriptOnly`. |
 | `--outer-watch` | `{"signature":"pkg.Outer#method","innerSignature":"pkg.Inner#method","logId":"id"}` | Observe an inner call made from an outer method. Use `"*#method"` for an unknown/lambda inner owner. The synchronous result's `data.inspectedCalls` identifies matched source lines and outer/inner signatures; each entry also has an `outerDisplay` that maps synthetic `lambda$` methods back to their source method (e.g. `pkg.Outer#method[lambda$5]`). The call fails with "nothing was instrumented" when no call site matches. Optional: `classLoaderHash`, `maxHit`, `includeNested`, `printLvt`, `printFormat`, `groovy`, `scriptOnly`. `includeNested` defaults to true and recursively scans nested lambdas and lambdas inside anonymous inner classes. |
 | `--trace` | `{"signature":"pkg.Class#method","logId":"id"}` | Log the synchronous method-call path. A sub-call that threw shows `, exception:N` on its line. Optional: `classLoaderHash`, `maxHit`, `minCost`, `ignoreZero`, `includeNested`. |
-| `--line-watch` | `{"signature":"pkg.Service#save","descriptor":"(I)V","line":42,"maxHit":3,"logId":"line-42"}` | Capture live locals before an original source line. Optional fields include `classLoaderHash`, `maxHit`, `printFormat`, `depthForJson`. |
+| `--line-watch` | `{"signature":"pkg.Service#save","line":42,"maxHit":3,"logId":"line-42"}` | Capture live locals before an original source line. Optional: `groovy` (its result replaces the locals), `descriptor` (only when overloads share the line), `classLoaderHash`, `maxHit`, `printFormat`, `depthForJson`. |
 | `--monitor` | `{"signature":"pkg.Class#method","duration":60,"logId":"id"}` | Count calls, exceptions and latency for `duration` seconds from now (1 to 3600, default 60), then log one summary and uninstall. Nothing is logged per call. Optional: `classLoaderHash`. |
 | `--logs` | `{"logId":"id","timeoutMs":5000,"maxLines":100}` | Read logs for one diagnostic correlation ID. Optional: `since`; `timeoutMs` is at most 30000. |
 | `--decompile` | `{"className":"pkg.Class","logId":"id"}` | Decompile a loaded class. The synchronous result includes source, line mapping, and `INVOKE*` call sites whose `outerSignature`/`innerSignature` can be passed to outer-watch; output is also available through `--logs`. Each invocation keeps its actual `originalLine` (-1 when absent). `decompiledLine` is best effort. Inspect calls keeps unlocated methods selectable. Overloads are displayed separately, but outer-watch matches by name. Optional: `classLoaderHash`. |
@@ -62,9 +62,11 @@ The `.cmd` wrapper delegates JSON handling to the PowerShell included with suppo
 
 Use `--decompile` with the same ClassLoader first. In `data.sourceLines`, choose
 a group by `declaringClass`, `method`, `descriptor` and `originalLine`. Pass
-`declaringClass#method` as `signature`, the exact JVM descriptor and
-`originalLine` as `line` to `--line-watch` (MCP `line_watch`). Use the binary
-name for inner classes and the actual synthetic method for a lambda.
+`declaringClass#method` as `signature` and `originalLine` as `line` to
+`--line-watch` (MCP `line_watch`). Use the binary name for inner classes and
+the actual synthetic method for a lambda. The line normally selects the
+overload by itself. Pass `descriptor` only when overloads share one source
+line; otherwise every overload containing the line is watched.
 All entries in `decompiledLines` choose the same probe. One displayed row
 can represent multiple groups. The legacy `lineMapping` keeps one
 representative row per actual line. If `mappingWarning` reports overflow,
@@ -76,9 +78,10 @@ variables, including receiver and parameters where available, before the
 line executes. A declaration on the line may have no value yet. Loops
 and duplicated finally paths can hit repeatedly. Agent prologues may own
 the first line. Kotlin inline lines can be synthetic. Avoid hot paths and
-sensitive data. Text (1, default) uses identities for objects. JSON (2)
-previews declared fields and arrays with depth 1–5 (default 3). Output
-is capped at 8192 characters. Use `--delete` to stop early.
+sensitive data. Variables are rendered as in watch: `toString()` (1, default)
+or JSON (2, `depthForJson` 1–5, default 3), so getters and `toString()` run on
+the application thread. The receiver is only shown as `Class@hash`. Pass
+`groovy` to log only a computed value instead of the variables, e.g. `"groovy":"locals.order.items.size()"`; see below. Use `--delete` to stop early.
 
 ## Select a ClassLoader
 
@@ -128,12 +131,16 @@ objects can still be shared. Use trusted, read-only scripts and avoid blocking.
 }
 ```
 
-Bindings include `target` (this or null), `args`, `result`, `error` and `cost` in
-milliseconds. Both tools bind `ctx` (detected Spring ApplicationContext or null)
+For watch and outer-watch, bindings include `target` (this or null), `args`,
+`result`, `error` and `cost` in milliseconds. Both tools bind `ctx` (detected Spring ApplicationContext or null)
 and `mdc` (a copy of the current thread's SLF4J MDC at exit, or an empty map).
-Only outer-watch with `printLvt: true` binds `locals`, including in script-only
+Of these two, only outer-watch with `printLvt: true` binds `locals`, including in script-only
 mode. It maps in-scope names to values captured before the inner call, or is
 empty without usable debug info. Object values are live references.
+Line-watch scripts run before the line and bind `locals` (all live variables,
+including parameters), `target`, `line`, `ctx` and `mdc`; `args`, `result`,
+`error` and `cost` are not bound. Only the script result is logged, as with
+`scriptOnly`, which line-watch does not accept.
 For outer-watch, `target` is the enclosing receiver, `line` is the
 call site and the remaining values describe the inner call. Output is appended
 by default. With `scriptOnly: true` only the script output or script error is
@@ -195,7 +202,9 @@ caller; there is no automatic retry. Keep the transformer UUID for deletion.
 The compiled script class is
 named `SwapperReplacement_<UUID without dashes>`, so it can be decompiled by name.
 
-Change-body replaces the entire method. It binds `target` (this or null for
+Change-body replaces the entire method. In both Java modes `$1`, `$2`, ... are
+the method arguments, while `$_` and `$proceed()` exist only in change-result.
+In Groovy it binds `target` (this or null for
 static methods), `args`, `ctx` and `mdc`. Use the declared parameter types to
 select the overload. The original body does not run.
 

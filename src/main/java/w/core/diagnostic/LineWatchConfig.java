@@ -1,18 +1,11 @@
 package w.core.diagnostic;
 
 import com.alibaba.fastjson2.JSON;
-import com.alibaba.fastjson2.JSONWriter;
 import w.Global;
-import w.util.RequestUtils;
+import w.core.WatchScript;
 import w.web.message.LineWatchMessage;
 
-import java.lang.reflect.Array;
-import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.StringJoiner;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -23,12 +16,17 @@ public final class LineWatchConfig {
     private final String location;
     private final int format;
     private final int depth;
+    private final int line;
+    private final WatchScript script;
     private final AtomicInteger remaining;
 
-    public LineWatchConfig(UUID uuid, LineWatchMessage request) {
+    public LineWatchConfig(UUID uuid, LineWatchMessage request, WatchScript script) {
         this.uuid = uuid;
+        this.script = script;
+        line = request.getLine();
         traceId = request.getId();
-        location = request.getSignature() + request.getDescriptor() + ":" + request.getLine();
+        location = request.getSignature() + (request.getDescriptor() == null ? "" : request.getDescriptor())
+                + ":" + request.getLine();
         format = request.getPrintFormat();
         depth = request.getDepthForJson();
         if ((format != 1 && format != 2) || depth < 1 || depth > 5) {
@@ -39,6 +37,26 @@ public final class LineWatchConfig {
 
     public String getId() {
         return uuid.toString();
+    }
+
+    String getTraceId() {
+        return traceId;
+    }
+
+    int getFormat() {
+        return format;
+    }
+
+    int getDepth() {
+        return depth;
+    }
+
+    int getLine() {
+        return line;
+    }
+
+    WatchScript getScript() {
+        return script;
     }
 
     // Reserve before allocating the snapshot. Already running frames can outlive retransformation.
@@ -56,80 +74,33 @@ public final class LineWatchConfig {
         return true;
     }
 
-    void log(String[] names, Object[] values) {
-        RequestUtils.fillCurThread(traceId);
-        try {
-            Preview preview = new Preview();
-            Map<String, Object> locals = new LinkedHashMap<>();
-            for (int i = 0; i < names.length; i++) {
-                locals.put(shorten(names[i], 100), preview.snapshot(values[i], format == 2 ? depth : 0));
+    /** Same rendering as watch, one variable at a time so a failing or null value cannot hide the others. */
+    String describe(String[] names, Object[] values) {
+        boolean json = format == 2;
+        StringJoiner body = json ? new StringJoiner(",\n\t", "{\n\t", "\n}") : new StringJoiner(", ", "{", "}");
+        body.setEmptyValue("{}");
+        for (int i = 0; i < names.length; i++) {
+            Object value = values[i];
+            if ("this".equals(names[i]) && value != null) {
+                // The receiver is often a service that would drag in all of its dependencies.
+                value = value.getClass().getName() + "@" + Integer.toHexString(System.identityHashCode(value));
             }
-            String body = format == 2 ? JSON.toJSONString(locals, JSONWriter.Feature.WriteNulls) : locals.toString();
-            String prefix = "LineWatch " + shorten(location, 512) + " ";
-            if (body.length() > 8192 - prefix.length()) {
-                body = format == 2 ? "{\"truncated\":true,\"preview\":" + JSON.toJSONString(shorten(body, 1000)) + "}"
-                        : shorten(body, 7500);
-            }
-            Global.info(prefix + body);
-        } finally {
-            RequestUtils.clearRequestCtx();
+            body.add(json ? JSON.toJSONString(names[i]) + ":" + json(value) : names[i] + "=" + text(value));
         }
+        return "LineWatch " + location + " " + body;
     }
 
-    private static String shorten(String text, int limit) {
-        return text.length() <= limit ? text : text.substring(0, limit) + "...";
+    private String json(Object value) {
+        String rendered = value == null ? "null" : Global.toJson(value, depth);
+        // Raw line breaks are formatting only, those inside strings are escaped.
+        return rendered.startsWith("toJson error: ") ? JSON.toJSONString(rendered) : rendered.replace("\n", "\n\t");
     }
 
-    /** Never invoke application getters, iterators or toString on the application thread. */
-    private static final class Preview {
-        private int budget = 128;
-
-        Object snapshot(Object value, int depth) {
-            if (--budget < 0) {
-                return "...";
-            }
-            if (value == null || value instanceof Boolean || value instanceof Character
-                    || value instanceof Integer || value instanceof Long || value instanceof Short
-                    || value instanceof Byte || value instanceof Float || value instanceof Double) {
-                return value;
-            }
-            if (value instanceof String) {
-                return shorten((String) value, 256);
-            }
-            Class<?> type = value.getClass();
-            String identity = shorten(type.getName(), 120) + "@" + Integer.toHexString(System.identityHashCode(value));
-            if (depth == 0) {
-                return identity;
-            }
-            if (type.isArray()) {
-                List<Object> items = new ArrayList<>();
-                int length = Array.getLength(value);
-                for (int i = 0; i < length && i < 12 && budget > 0; i++) {
-                    items.add(snapshot(Array.get(value, i), depth - 1));
-                }
-                if (items.size() < length) {
-                    items.add("...");
-                }
-                return items;
-            }
-            Map<String, Object> fields = new LinkedHashMap<>();
-            fields.put("@id", identity);
-            try {
-                for (Field field : type.getDeclaredFields()) {
-                    if (budget <= 0 || fields.size() > 12) {
-                        fields.put("...", "...");
-                        break;
-                    }
-                    if (Modifier.isStatic(field.getModifiers()) || field.isSynthetic()) {
-                        continue;
-                    }
-                    field.setAccessible(true);
-                    fields.put(shorten(field.getName(), 100), snapshot(field.get(value), depth - 1));
-                }
-            } catch (Throwable inaccessible) {
-                fields.put("...", "unavailable");
-            }
-            return fields;
+    private static String text(Object value) {
+        try {
+            return String.valueOf(value);
+        } catch (Throwable e) {
+            return "render error: " + e.getClass().getSimpleName() + ": " + e.getMessage();
         }
     }
 }

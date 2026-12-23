@@ -96,24 +96,120 @@ class LineWatchTest {
     }
 
     @Test
-    void boundedJsonPreservesNullAndLimitsCyclicValues() throws Exception {
+    void lineAloneSelectsTheMethodAndOverloadsSharingIt() throws Exception {
+        LineWatchMessage branch = at("branch", "marker");
+        branch.setDescriptor(null);
+        install(branch);
+        target.branch(3);
+        String hit = logs(branch).get(0);
+        Assertions.assertTrue(hit.contains("#branch:" + branch.getLine()) && hit.contains("n=3"), hit);
+        LineWatchMessage shared = at("overload", "marker");
+        shared.setDescriptor("");
+        install(shared);
+        target.overload(1L);
+        target.overload(2);
+        Assertions.assertEquals(2, logs(shared).size());
+        // Same name, different lines: only the overload containing the line is instrumented.
+        LineWatchMessage separate = at("separate", "marker");
+        separate.setDescriptor(null);
+        install(separate);
+        target.separate("skipped");
+        Assertions.assertTrue(logs(separate).isEmpty());
+        target.separate(4);
+        Assertions.assertTrue(logs(separate).get(0).contains("n=4"), logs(separate).toString());
+    }
+
+    @Test
+    void groovyReplacesOrSkipsTheHit() throws Exception {
+        LineWatchMessage text = at("branch", "marker");
+        text.setGroovy("target.branch(5); return \"${line}:${locals.n + locals.wide}:${target.class.simpleName}:${mdc.size()}\"");
+        install(text);
+        target.branch(3);
+        Assertions.assertTrue(logs(text).isEmpty(), "the script output replaces the variables");
+        String expected = text.getLine() + ":9:LineTarget:0";
+        Assertions.assertEquals(1, rawLogs(text).stream().filter(s -> s.endsWith(":LineTarget:0")).count(),
+                "a hit caused by the script itself is not logged");
+        Assertions.assertTrue(rawLogs(text).contains(expected), rawLogs(text).toString());
+
+        LineWatchMessage only = at("loop", "marker");
+        only.setPrintFormat(2);
+        only.setMaxHit(3);
+        only.setGroovy("if (locals.i == 0) return skip(); return [i: locals.i, sum: locals.sum]");
+        install(only);
+        target.loop(10);
+        Assertions.assertTrue(logs(only).isEmpty());
+        List<String> raw = rawLogs(only).stream().map(s -> s.replaceAll("\\s", "")).collect(Collectors.toList());
+        Assertions.assertTrue(raw.contains("{\"i\":1,\"sum\":0}") && raw.contains("{\"i\":2,\"sum\":1}"), raw.toString());
+        Assertions.assertEquals(2, raw.stream().filter(s -> s.startsWith("{")).count(), "skip() consumes a hit");
+    }
+
+    @Test
+    void groovyFailuresStayInTheLogAndBadScriptsAreNotInstalled() throws Exception {
+        LineWatchMessage request = at("branch", "marker");
+        request.setGroovy("return result");
+        install(request);
+        Assertions.assertEquals(8, target.branch(3));
+        Assertions.assertTrue(rawLogs(request).stream()
+                .anyMatch(s -> s.startsWith("groovy error: ") && s.contains("result")), rawLogs(request).toString());
+        LineWatchMessage broken = at("branch", "marker");
+        broken.setGroovy("if (");
+        Assertions.assertFalse(Swapper.getInstance().swap(broken).isSuccess());
+        LineWatchMessage blank = at("branch", "marker");
+        blank.setGroovy(" ");
+        install(blank);
+        target.branch(3);
+        Assertions.assertTrue(logs(blank).get(0).contains("n=3"), "a blank script keeps the default output");
+    }
+
+    @Test
+    void jsonMatchesWatchForNestedValues() throws Exception {
         LineWatchMessage request = at("snapshot", "marker");
         request.setPrintFormat(2);
-        request.setDepthForJson(5);
         install(request);
-        Object[] cycle = new Object[12];
-        java.util.Arrays.fill(cycle, cycle);
-        target.snapshot(null, cycle);
+        Object[] data = {new Item(), java.util.Collections.singletonMap("k", 1), Thread.State.NEW,
+                new java.math.BigDecimal("12.5"), "a\nb"};
+        target.snapshot(null, data);
         String hit = logs(request).get(0);
-        Assertions.assertTrue(hit.contains("\"missing\":null"), hit);
-        Assertions.assertTrue(hit.contains("...") && hit.length() <= 8192, hit);
-        String[][] large = new String[12][12];
-        for (String[] row : large) {
-            java.util.Arrays.fill(row, String.join("", java.util.Collections.nCopies(300, "x")));
+        String body = hit.substring(hit.indexOf(" {") + 1);
+        Assertions.assertTrue(body.startsWith("{\n\t\"this\":\"w.core.LineTarget@"), hit);
+        com.alibaba.fastjson2.JSONObject json = com.alibaba.fastjson2.JSON.parseObject(body);
+        Assertions.assertTrue(json.containsKey("missing") && json.get("missing") == null, hit);
+        Assertions.assertEquals(com.alibaba.fastjson2.JSON.parse(
+                "[{\"id\":7,\"tags\":[\"x\",\"y\"]},{\"k\":1},\"NEW\",12.5,\"a\\nb\"]"), json.get("data"), hit);
+        Assertions.assertFalse(hit.contains("@id"), hit);
+    }
+
+    @Test
+    void cyclesAndFailingToStringStayContained() throws Exception {
+        LineWatchMessage request = at("snapshot", "marker");
+        request.setPrintFormat(2);
+        install(request);
+        Object[] cycle = new Object[2];
+        java.util.Arrays.fill(cycle, cycle);
+        target.snapshot("ok", cycle);
+        Assertions.assertTrue(logs(request).get(0).contains("\"missing\":\"ok\""), logs(request).toString());
+        LineWatchMessage text = at("snapshot", "marker");
+        install(text);
+        target.snapshot(new Object() {
+            @Override
+            public String toString() {
+                throw new IllegalStateException("boom");
+            }
+        }, null);
+        String hit = logs(text).get(0);
+        Assertions.assertTrue(hit.contains("missing=render error: IllegalStateException: boom, data=null"), hit);
+    }
+
+    public static class Parent {
+        public int getId() {
+            return 7;
         }
-        target.snapshot(null, large);
-        hit = logs(request).get(1);
-        Assertions.assertTrue(hit.contains("\"truncated\":true") && hit.length() <= 8192, hit);
+    }
+
+    public static class Item extends Parent {
+        public List<String> getTags() {
+            return java.util.Arrays.asList("x", "y");
+        }
     }
 
     @Test
@@ -207,9 +303,12 @@ class LineWatchTest {
     }
 
     private List<String> logs(LineWatchMessage request) {
+        return rawLogs(request).stream().filter(s -> s.startsWith("LineWatch ")).collect(Collectors.toList());
+    }
+
+    private List<String> rawLogs(LineWatchMessage request) {
         return Global.readLogs(request.getId(), 0, 500, 0).stream()
-                .map(log -> String.valueOf(log.get("content")))
-                .filter(s -> s.startsWith("LineWatch ")).collect(Collectors.toList());
+                .map(log -> String.valueOf(log.get("content"))).collect(Collectors.toList());
     }
 
     private LineWatchMessage at(String prefix, String call) throws Exception {
@@ -237,6 +336,12 @@ class LineWatchTest {
 
 class LineTarget {
     static void touch() {}
+    int separate(int n) {
+        return marker(n);
+    }
+    int separate(String text) {
+        return text.length();
+    }
     static int marker(int n) {
         return n;
     }

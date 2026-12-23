@@ -88,24 +88,28 @@ public class McpDispatcherTest {
         Assertions.assertTrue(tools.stream().map(it -> ((JSONObject) it).getString("name")).anyMatch("list_transformers"::equals));
         Assertions.assertTrue(tools.stream().map(it -> ((JSONObject) it).getString("name")).anyMatch("find_subclasses"::equals));
         Assertions.assertTrue(tools.stream().map(it -> ((JSONObject) it).getString("name")).anyMatch("list_classloaders"::equals));
-        for (String name : new String[]{"watch", "outer_watch"}) {
+        for (String name : new String[]{"watch", "outer_watch", "line_watch"}) {
             JSONObject props = findTool(tools, name).getJSONObject("inputSchema").getJSONObject("properties");
             Assertions.assertEquals("string", props.getJSONObject("groovy").getString("type"));
-            Assertions.assertEquals("boolean", props.getJSONObject("scriptOnly").getString("type"));
+            if ("line_watch".equals(name)) {
+                Assertions.assertFalse(props.containsKey("scriptOnly"), "a line script always replaces the output");
+            } else {
+                Assertions.assertEquals("boolean", props.getJSONObject("scriptOnly").getString("type"));
+            }
             Assertions.assertFalse(props.containsKey("libraryFields"));
             Assertions.assertFalse(props.containsKey("ognl"));
             Assertions.assertFalse(props.containsKey("variables"));
             Assertions.assertFalse(findTool(tools, name).getString("description").contains("ognl"));
             String description = props.getJSONObject("groovy").getString("description");
             Assertions.assertTrue(description.contains("ctx") && description.contains("mdc"));
-            Assertions.assertEquals("outer_watch".equals(name), description.contains("locals"));
+            Assertions.assertEquals(!"watch".equals(name), description.contains("locals"));
         }
         for (String name : new String[]{"watch", "outer_watch", "trace"}) {
             Assertions.assertEquals("integer", findTool(tools, name).getJSONObject("inputSchema")
                     .getJSONObject("properties").getJSONObject("maxHit").getString("type"));
         }
         JSONObject line = findTool(tools, "line_watch").getJSONObject("inputSchema");
-        Assertions.assertEquals("[\"signature\",\"descriptor\",\"line\"]", line.getJSONArray("required").toString());
+        Assertions.assertEquals("[\"signature\",\"line\"]", line.getJSONArray("required").toString());
         for (String key : new String[]{"line", "maxHit", "printFormat", "depthForJson"}) {
             Assertions.assertEquals("integer", line.getJSONObject("properties").getJSONObject(key).getString("type"));
         }
