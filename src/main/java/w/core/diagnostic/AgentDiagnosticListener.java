@@ -22,6 +22,8 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
     private final Map<String, WatchConfig> watchConfigs = new ConcurrentHashMap<>();
     private final Map<String, OuterWatchConfig> outerConfigs = new ConcurrentHashMap<>();
     private final Map<String, TraceConfig> traceConfigs = new ConcurrentHashMap<>();
+    private final Map<String, LineWatchConfig> lineConfigs = new ConcurrentHashMap<>();
+    private final ThreadLocal<Boolean> capturingLine = new ThreadLocal<>();
     private final Map<String, MonitorStats> monitors = new ConcurrentHashMap<>();
     private final ThreadLocal<Map<String, TraceConfig>> activeTraceConfigs =
             ThreadLocal.withInitial(HashMap::new);
@@ -52,6 +54,26 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         traceConfigs.put(config.getId(), config);
     }
 
+    public void register(LineWatchConfig config) {
+        lineConfigs.put(config.getId(), config);
+    }
+
+    @Override
+    public Object reserveLine(String id) {
+        LineWatchConfig config = lineConfigs.get(id);
+        return config != null && capturingLine.get() == null && config.reserve() ? config : null;
+    }
+
+    @Override
+    public void lineHit(Object token, String[] names, Object[] values) {
+        capturingLine.set(true);
+        try {
+            ((LineWatchConfig) token).log(names, values);
+        } finally {
+            capturingLine.remove();
+        }
+    }
+
     public void register(MonitorStats stats) {
         monitors.put(stats.getId(), stats);
     }
@@ -61,12 +83,14 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         outerConfigs.remove(id);
         traceConfigs.remove(id);
         monitors.remove(id);
+        lineConfigs.remove(id);
     }
 
     public boolean contains(String id) {
         return watchConfigs.containsKey(id)
                 || outerConfigs.containsKey(id)
                 || traceConfigs.containsKey(id)
+                || lineConfigs.containsKey(id)
                 || monitors.containsKey(id);
     }
 

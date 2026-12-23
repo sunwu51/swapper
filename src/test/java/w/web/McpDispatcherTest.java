@@ -104,6 +104,12 @@ public class McpDispatcherTest {
             Assertions.assertEquals("integer", findTool(tools, name).getJSONObject("inputSchema")
                     .getJSONObject("properties").getJSONObject("maxHit").getString("type"));
         }
+        JSONObject line = findTool(tools, "line_watch").getJSONObject("inputSchema");
+        Assertions.assertEquals("[\"signature\",\"descriptor\",\"line\"]", line.getJSONArray("required").toString());
+        for (String key : new String[]{"line", "maxHit", "printFormat", "depthForJson"}) {
+            Assertions.assertEquals("integer", line.getJSONObject("properties").getJSONObject(key).getString("type"));
+        }
+        Assertions.assertNotNull(line.getJSONObject("properties").getJSONObject("classLoaderHash"));
         JSONObject monitorSchema = findTool(tools, "monitor").getJSONObject("inputSchema");
         Assertions.assertEquals("integer", monitorSchema.getJSONObject("properties")
                 .getJSONObject("duration").getString("type"));

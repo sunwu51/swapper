@@ -42,9 +42,9 @@ public class DecompileTransformer extends BaseClassTransformer {
     @Override
     public byte[] transform(byte[] origin) throws Exception {
         try {
-            Map<String, byte[]> classes = relatedClassesCtx.get();
+            InspectionLines lines = InspectionLines.prepare(relatedClassesCtx.get());
             WCompiler.DecompileResult compilerResult = WCompiler.decompileResult(
-                    classes, className, decompileClassLoader);
+                    lines.classes, className, decompileClassLoader);
             if (compilerResult.isRetryRequired()) {
                 retryRequired = true;
                 return origin;
@@ -52,8 +52,8 @@ public class DecompileTransformer extends BaseClassTransformer {
             DecompileResult result = new DecompileResult();
             result.setClassName(className);
             result.setSource(compilerResult.getSource());
-            result.setLineMapping(compilerResult.getLineMapping());
-            result.setInvocations(findInvocations(classes, compilerResult.getLineMapping()));
+            lines.resolve(compilerResult.getLineMapping(), result);
+            result.setInvocations(findInvocations(lines));
             decompileResult = result;
             Global.info("/* " + className + " source code: */\n" + result.getSource());
         } finally {
@@ -62,9 +62,9 @@ public class DecompileTransformer extends BaseClassTransformer {
         return origin;
     }
 
-    private List<DecompileResult.InvocationSite> findInvocations(Map<String, byte[]> classes, int[] mapping) {
+    private List<DecompileResult.InvocationSite> findInvocations(InspectionLines lines) {
         List<DecompileResult.InvocationSite> sites = new ArrayList<>();
-        for (Map.Entry<String, byte[]> entry : classes.entrySet()) {
+        for (Map.Entry<String, byte[]> entry : lines.classes.entrySet()) {
             final String declaringClass = entry.getKey();
             new ClassReader(entry.getValue()).accept(new ClassVisitor(Opcodes.ASM9) {
                 @Override
@@ -85,8 +85,8 @@ public class DecompileTransformer extends BaseClassTransformer {
                             site.setDeclaringClass(declaringClass);
                             site.setOuterMethod(name);
                             site.setOuterDescriptor(descriptor);
-                            site.setOriginalLine(line);
-                            site.setDecompiledLine(mapLine(mapping, line));
+                            site.setOriginalLine(lines.original(line));
+                            site.setDecompiledLine(lines.mapped(line));
                             site.setOpcode(opcodeName(opcode));
                             site.setOwner(owner.replace('/', '.'));
                             site.setName(innerName);
@@ -99,18 +99,6 @@ public class DecompileTransformer extends BaseClassTransformer {
             }, ClassReader.SKIP_FRAMES);
         }
         return sites;
-    }
-
-    private Integer mapLine(int[] mapping, int originalLine) {
-        if (mapping == null || originalLine < 0) {
-            return null;
-        }
-        for (int i = 0; i + 1 < mapping.length; i += 2) {
-            if (mapping[i] == originalLine) {
-                return mapping[i + 1];
-            }
-        }
-        return null;
     }
 
     private String opcodeName(int opcode) {

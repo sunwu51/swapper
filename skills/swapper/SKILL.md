@@ -43,9 +43,10 @@ The `.cmd` wrapper delegates JSON handling to the PowerShell included with suppo
 | `--watch` | `{"signature":"pkg.Class#method","logId":"id","printFormat":2}` | Log method arguments, return value, exception, and duration on invocation. Optional: `classLoaderHash`, `maxHit`, `minCost`, `depthForJson`, `groovy`, `scriptOnly`. |
 | `--outer-watch` | `{"signature":"pkg.Outer#method","innerSignature":"pkg.Inner#method","logId":"id"}` | Observe an inner call made from an outer method. Use `"*#method"` for an unknown/lambda inner owner. The synchronous result's `data.inspectedCalls` identifies matched source lines and outer/inner signatures; each entry also has an `outerDisplay` that maps synthetic `lambda$` methods back to their source method (e.g. `pkg.Outer#method[lambda$5]`). The call fails with "nothing was instrumented" when no call site matches. Optional: `classLoaderHash`, `maxHit`, `includeNested`, `printLvt`, `printFormat`, `groovy`, `scriptOnly`. `includeNested` defaults to true and recursively scans nested lambdas and lambdas inside anonymous inner classes. |
 | `--trace` | `{"signature":"pkg.Class#method","logId":"id"}` | Log the synchronous method-call path. A sub-call that threw shows `, exception:N` on its line. Optional: `classLoaderHash`, `maxHit`, `minCost`, `ignoreZero`, `includeNested`. |
+| `--line-watch` | `{"signature":"pkg.Service#save","descriptor":"(I)V","line":42,"maxHit":3,"logId":"line-42"}` | Capture live locals before an original source line. Optional fields include `classLoaderHash`, `maxHit`, `printFormat`, `depthForJson`. |
 | `--monitor` | `{"signature":"pkg.Class#method","duration":60,"logId":"id"}` | Count calls, exceptions and latency for `duration` seconds from now (1 to 3600, default 60), then log one summary and uninstall. Nothing is logged per call. Optional: `classLoaderHash`. |
 | `--logs` | `{"logId":"id","timeoutMs":5000,"maxLines":100}` | Read logs for one diagnostic correlation ID. Optional: `since`; `timeoutMs` is at most 30000. |
-| `--decompile` | `{"className":"pkg.Class","logId":"id"}` | Decompile a loaded class. The synchronous result includes source, line mapping, and `INVOKE*` call sites whose `outerSignature`/`innerSignature` can be passed to outer-watch; output is also available through `--logs`. Optional: `classLoaderHash`. |
+| `--decompile` | `{"className":"pkg.Class","logId":"id"}` | Decompile a loaded class. The synchronous result includes source, line mapping, and `INVOKE*` call sites whose `outerSignature`/`innerSignature` can be passed to outer-watch; output is also available through `--logs`. Each invocation keeps its actual `originalLine` (-1 when absent). `decompiledLine` is best effort. Inspect calls keeps unlocated methods selectable. Overloads are displayed separately, but outer-watch matches by name. Optional: `classLoaderHash`. |
 | `--find-subclasses` | `{"className":"pkg.Interface"}` | Find loaded implementations/subclasses, including classloader identity. |
 | `--list-classloaders` | `{"className":"pkg.Class"}` | List loaded copies of one class and their ClassLoader identity hashes. Omit `className` to list all current ClassLoaders. |
 | `--list` | `{}` | List active transformers and their UUIDs. |
@@ -56,6 +57,28 @@ The `.cmd` wrapper delegates JSON handling to the PowerShell included with suppo
 | `--replace-class` | `{"className":"pkg.Class","content":"<base64 class bytes>"}` | Replace a loaded class with base64-encoded `.class` bytes. Optional: `classLoaderHash`, `logId`. |
 | `--delete` | `{"uuid":"uuid","logId":"id"}` | Remove one transformer; obtain UUID from `--list`. |
 | `--reset` | `{"logId":"cleanup-id"}` | Remove all Swapper transformers and retransform affected classes. |
+
+## Watch a source line
+
+Use `--decompile` with the same ClassLoader first. In `data.sourceLines`, choose
+a group by `declaringClass`, `method`, `descriptor` and `originalLine`. Pass
+`declaringClass#method` as `signature`, the exact JVM descriptor and
+`originalLine` as `line` to `--line-watch` (MCP `line_watch`). Use the binary
+name for inner classes and the actual synthetic method for a lambda.
+All entries in `decompiledLines` choose the same probe. One displayed row
+can represent multiple groups. The legacy `lineMapping` keeps one
+representative row per actual line. If `mappingWarning` reports overflow,
+use manual entry. Read snapshots with `--logs` and the same `logId`.
+
+The probe runs on the application thread without a debugger pause. It
+requires LineNumberTable and LocalVariableTable (`javac -g`). It reads live
+variables, including receiver and parameters where available, before the
+line executes. A declaration on the line may have no value yet. Loops
+and duplicated finally paths can hit repeatedly. Agent prologues may own
+the first line. Kotlin inline lines can be synthetic. Avoid hot paths and
+sensitive data. Text (1, default) uses identities for objects. JSON (2)
+previews declared fields and arrays with depth 1–5 (default 3). Output
+is capped at 8192 characters. Use `--delete` to stop early.
 
 ## Select a ClassLoader
 
@@ -75,7 +98,7 @@ skills/swapper/scripts/swapper.sh --watch '{
 
 `classLoaderHash` is optional when only one loaded class has the requested
 name, but required when multiple loaded copies have that name. It selects the
-target for `--watch`, `--outer-watch`, `--trace`, `--monitor`, `--change-body`,
+target for `--watch`, `--outer-watch`, `--trace`, `--line-watch`, `--monitor`, `--change-body`,
 `--change-result`, `--replace-class`, `--decompile`, `--exec`, and `--eval`.
 
 For `--exec`, the selected ClassLoader is used to resolve application classes
@@ -199,9 +222,9 @@ again from its own replacement can cause recursion.
 
 ## Asynchronous watch workflow
 
-Always give `watch`, `outer-watch`, `trace`, and `monitor` a unique `logId`. Installation
+Always give `watch`, `outer-watch`, `line-watch`, `trace`, and `monitor` a unique `logId`. Installation
 is synchronous, but method-hit output arrives later when traffic reaches the
-target code. `watch`, `outer-watch`, and `trace` uninstall themselves after `maxHit`
+target code. `watch`, `outer-watch`, `line-watch`, and `trace` uninstall themselves after `maxHit`
 hits: 100 by default, or `-DmaxHit` when set on the target JVM. Pass a larger
 `maxHit` when the hit you need is rare on a busy method, or filter with `minCost`.
 

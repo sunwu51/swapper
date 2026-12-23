@@ -35,6 +35,10 @@ public final class DiagnosticRuntime {
         LISTENER.register(config);
     }
 
+    public static void register(LineWatchConfig config) {
+        LISTENER.register(config);
+    }
+
     public static void register(MonitorStats stats) {
         LISTENER.register(stats);
     }
