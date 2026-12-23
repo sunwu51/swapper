@@ -36,6 +36,10 @@ public interface DiagnosticListener {
 
     void traceExit(Object token, long start);
 
+    Object reserveLine(String id);
+
+    void lineHit(Object token, String[] names, Object[] values);
+
     long monitorEnter(String id);
 
     void monitorExit(String id, long start, boolean error);

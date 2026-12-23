@@ -33,6 +33,8 @@ public enum MessageType {
 
     MONITOR,
 
+    LINE_WATCH,
+
     DECOMPILE,
 
     FIND_SUBCLASSES,

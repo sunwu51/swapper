@@ -104,8 +104,8 @@ $ curl -X POST http://localhost:8000/mcp -H 'Content-Type: application/json' -d 
 | `mode` | 引擎 | `body` |
 | --- | --- | --- |
 | `2`（默认） | Groovy | Groovy 脚本，可用 `target`、`args`、`ctx`、`mdc`。`change_result` 中用 `proceed()` 调用原方法。 |
-| `1` | ASM | Java 代码。`change_body` 中是方法体，`change_result` 中使用 `$1`、`$_`、`$proceed()`。 |
-| `0` | Javassist | Java 代码，`change_result` 中同样使用上述 `$` 变量。 |
+| `1` | ASM | Java 代码。`change_body` 中是方法体，用 `$1`、`$2` 取方法参数，`change_result` 中使用 `$1`、`$_`、`$proceed()`。 |
+| `0` | Javassist | Java 代码，同样使用上述 `$` 变量。 |
 
 `body` 是 Java 代码时必须传 `mode`。Groovy 脚本里没有捕获的异常会直接抛给业务。
 

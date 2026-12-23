@@ -22,6 +22,8 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
     private final Map<String, WatchConfig> watchConfigs = new ConcurrentHashMap<>();
     private final Map<String, OuterWatchConfig> outerConfigs = new ConcurrentHashMap<>();
     private final Map<String, TraceConfig> traceConfigs = new ConcurrentHashMap<>();
+    private final Map<String, LineWatchConfig> lineConfigs = new ConcurrentHashMap<>();
+    private final ThreadLocal<Boolean> capturingLine = new ThreadLocal<>();
     private final Map<String, MonitorStats> monitors = new ConcurrentHashMap<>();
     private final ThreadLocal<Map<String, TraceConfig>> activeTraceConfigs =
             ThreadLocal.withInitial(HashMap::new);
@@ -52,6 +54,40 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         traceConfigs.put(config.getId(), config);
     }
 
+    public void register(LineWatchConfig config) {
+        lineConfigs.put(config.getId(), config);
+    }
+
+    @Override
+    public Object reserveLine(String id) {
+        LineWatchConfig config = lineConfigs.get(id);
+        return config != null && capturingLine.get() == null && !Boolean.TRUE.equals(runningScript.get())
+                && config.reserve() ? config : null;
+    }
+
+    @Override
+    public void lineHit(Object token, String[] names, Object[] values) {
+        LineWatchConfig config = (LineWatchConfig) token;
+        WatchScript script = config.getScript();
+        capturingLine.set(true);
+        RequestUtils.fillCurThread(config.getTraceId());
+        try {
+            if (script == null) {
+                Global.info(config.describe(names, values));
+                return;
+            }
+            Map<String, Object> locals = collectLocals(names, values);
+            String output = renderScript(script, config.getFormat(), config.getDepth(),
+                    () -> script.executeAtLine(locals.get("this"), config.getLine(), locals));
+            if (output != null) {
+                Global.info(output);
+            }
+        } finally {
+            RequestUtils.clearRequestCtx();
+            capturingLine.remove();
+        }
+    }
+
     public void register(MonitorStats stats) {
         monitors.put(stats.getId(), stats);
     }
@@ -61,12 +97,14 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         outerConfigs.remove(id);
         traceConfigs.remove(id);
         monitors.remove(id);
+        lineConfigs.remove(id);
     }
 
     public boolean contains(String id) {
         return watchConfigs.containsKey(id)
                 || outerConfigs.containsKey(id)
                 || traceConfigs.containsKey(id)
+                || lineConfigs.containsKey(id)
                 || monitors.containsKey(id);
     }
 
@@ -97,8 +135,8 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
             }
             Global.checkCountAndUnload(config.getId());
             WatchScript script = config.getScript();
-            String extra = renderScript(script, target, args, result, throwable, cost, null, token.locals,
-                    config.getPrintFormat(), config.getDepthForJson());
+            String extra = renderScript(script, config.getPrintFormat(), config.getDepthForJson(),
+                    () -> script.execute(target, args, result, throwable, cost, null, token.locals));
             if (extra == null) {
                 return;
             }
@@ -166,8 +204,8 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
             long cost = System.currentTimeMillis() - start;
             Global.checkCountAndUnload(config.getId());
             WatchScript script = config.getScript();
-            String extra = renderScript(script, target, args, result, throwable, cost, line, token.locals,
-                    config.getPrintFormat(), config.getDepthForJson());
+            String extra = renderScript(script, config.getPrintFormat(), config.getDepthForJson(),
+                    () -> script.execute(target, args, result, throwable, cost, line, token.locals));
             if (extra == null) {
                 return;
             }
@@ -274,15 +312,13 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
     }
 
     // null suppresses the whole hit; a Groovy null result is formatted as the text "null".
-    private String renderScript(WatchScript script, Object target, Object[] args, Object result,
-                                Throwable error, long cost, Integer line, Map<String, Object> locals,
-                                int format, int depth) {
+    private String renderScript(WatchScript script, int format, int depth, ScriptCall call) {
         if (script == null) {
             return "";
         }
         runningScript.set(true);
         try {
-            Object value = script.execute(target, args, result, error, cost, line, locals);
+            Object value = call.run();
             if (value == WatchScript.skip()) {
                 return null;
             }
@@ -322,6 +358,10 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
 
     private String formatError(Throwable e) {
         return "render error: " + e.getClass().getSimpleName() + ": " + e.getMessage();
+    }
+
+    private interface ScriptCall {
+        Object run() throws Throwable;
     }
 
     private static final class Token {

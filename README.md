@@ -115,8 +115,8 @@ Hits are asynchronous. Read them with `read_logs`. `watch`, `outer_watch` and `t
 | `mode` | Engine | `body` |
 | --- | --- | --- |
 | `2` (default) | Groovy | A script using `target`, `args`, `ctx` and `mdc`. In `change_result`, `proceed()` calls the original. |
-| `1` | ASM | Java source. In `change_body` it is the method body, in `change_result` use `$1`, `$_` and `$proceed()`. |
-| `0` | Javassist | Java source, with the same `$` variables in `change_result`. |
+| `1` | ASM | Java source. In `change_body` it is the method body, where `$1`, `$2`, ... are the arguments, in `change_result` use `$1`, `$_` and `$proceed()`. |
+| `0` | Javassist | Java source, with the same `$` variables. |
 
 Always pass `mode` when `body` is Java. Uncaught errors in a Groovy script propagate to the application.
 

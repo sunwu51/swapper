@@ -57,6 +57,26 @@ public final class DiagnosticBridge {
         }
     }
 
+    public static Object reserveLine(String id) {
+        try {
+            DiagnosticListener current = listener;
+            return current == null ? null : current.reserveLine(id);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    public static void lineHit(Object token, String[] names, Object[] values) {
+        try {
+            DiagnosticListener current = listener;
+            if (current != null) {
+                current.lineHit(token, names, values);
+            }
+        } catch (Throwable ignored) {
+            // Preserve the original operand stack and control flow even if formatting fails.
+        }
+    }
+
     public static Object watchEnter(String id, Object[] args) {
         try {
             DiagnosticListener current = listener;

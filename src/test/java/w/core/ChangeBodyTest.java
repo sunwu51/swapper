@@ -6,6 +6,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import w.Global;
+import w.core.model.SwapResult;
 import w.web.message.ChangeBodyMessage;
 
 import java.io.IOException;
@@ -81,5 +82,27 @@ public class ChangeBodyTest {
         Assertions.assertTrue(swapper.swap(msg).isSuccess());
         System.out.println(target.hashCode());
         Assertions.assertEquals(1, target.hashCode());
+    }
+
+    @Test
+    public void javaModesNumberArgumentsFromOne() throws Exception {
+        for (int mode : new int[]{0, 1}) {
+            Global.reset();
+            change(mode, "add", "{ return $1 * 10 + $2; }", "int", "double");
+            Assertions.assertEquals(32.0, target.add(3, 2));
+            change(mode, "join", "{ return $2 + $1; }", "long", "java.lang.String");
+            Assertions.assertEquals("a7", ChangeTarget.join(7L, "a"));
+        }
+    }
+
+    private void change(int mode, String method, String body, String... paramTypes) {
+        ChangeBodyMessage msg = new ChangeBodyMessage();
+        msg.setClassName("w.core.ChangeTarget");
+        msg.setMethod(method);
+        msg.setMode(mode);
+        msg.setParamTypes(Arrays.asList(paramTypes));
+        msg.setBody(body);
+        SwapResult result = swapper.swap(msg);
+        Assertions.assertTrue(result.isSuccess(), "mode " + mode + ": " + result.getMessage());
     }
 }

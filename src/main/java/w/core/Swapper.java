@@ -8,6 +8,7 @@ import w.core.model.ChangeResultResult;
 import w.core.model.ChangeResultTransformer;
 import w.core.model.DecompileTransformer;
 import w.core.model.MonitorTransformer;
+import w.core.model.LineWatchTransformer;
 import w.core.model.OuterWatchResult;
 import w.core.model.OuterWatchTransformer;
 import w.core.model.ReplaceClassTransformer;
@@ -22,6 +23,7 @@ import w.web.message.Message;
 import w.web.message.ClassTargetMessage;
 import w.web.message.DecompileMessage;
 import w.web.message.MonitorMessage;
+import w.web.message.LineWatchMessage;
 import w.web.message.OuterWatchMessage;
 import w.web.message.ReplaceClassMessage;
 import w.web.message.TraceMessage;
@@ -68,6 +70,9 @@ public class Swapper {
                     break;
                 case TRACE:
                     transformer = new TraceTransformer((TraceMessage) message);
+                    break;
+                case LINE_WATCH:
+                    transformer = new LineWatchTransformer((LineWatchMessage) message);
                     break;
                 case MONITOR:
                     transformer = new MonitorTransformer((MonitorMessage) message);
@@ -172,6 +177,9 @@ public class Swapper {
                 callbackRegistered = true;
             } else if (transformer instanceof TraceTransformer) {
                 DiagnosticRuntime.register(((TraceTransformer) transformer).config());
+                callbackRegistered = true;
+            } else if (transformer instanceof LineWatchTransformer) {
+                DiagnosticRuntime.register(((LineWatchTransformer) transformer).config());
                 callbackRegistered = true;
             } else if (transformer instanceof MonitorTransformer) {
                 DiagnosticRuntime.register(((MonitorTransformer) transformer).stats());
@@ -317,6 +325,7 @@ public class Swapper {
         return transformer instanceof WatchTransformer
                 || transformer instanceof OuterWatchTransformer
                 || transformer instanceof TraceTransformer
+                || transformer instanceof LineWatchTransformer
                 || transformer instanceof MonitorTransformer;
     }
 

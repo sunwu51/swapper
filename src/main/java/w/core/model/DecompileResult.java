@@ -1,6 +1,7 @@
 package w.core.model;
 
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -10,6 +11,19 @@ public class DecompileResult {
     private String className;
     private String source;
     private int[] lineMapping;
+    private List<SourceLine> sourceLines = new ArrayList<>();
+    private String mappingWarning;
+
+    @Data
+    public static class SourceLine {
+        private final String declaringClass;
+        private final String method;
+        private final String descriptor;
+        private final int originalLine;
+        @EqualsAndHashCode.Exclude
+        private final List<Integer> decompiledLines = new ArrayList<>();
+    }
+
     private List<InvocationSite> invocations = new ArrayList<>();
 
     @Data
