@@ -205,6 +205,19 @@
 					</execution>
 				</executions>
 			</plugin>
+			<!-- Shade preserves STORED nested ZIPs while compressing normal classes and resources.
+			     JarInJarClassLoader needs the original byte offsets of W-INF/lib/*.jar. -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-jar-plugin</artifactId>
+				<version>3.4.2</version>
+				<configuration>
+					<forceCreation>true</forceCreation>
+					<archive>
+						<compress>false</compress>
+					</archive>
+				</configuration>
+			</plugin>
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-shade-plugin</artifactId>
@@ -269,6 +282,29 @@
 						<goals>
 							<goal>shade</goal>
 						</goals>
+					</execution>
+				</executions>
+			</plugin>
+			<!-- Only the shaded artifact exercises the nested JAR layout. -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<version>3.1.2</version>
+				<executions>
+					<execution>
+						<id>test-packaged-groovy</id>
+						<phase>package</phase>
+						<goals>
+							<goal>test</goal>
+						</goals>
+						<configuration>
+							<includes>
+								<include>**/PackagedGroovyIT.java</include>
+							</includes>
+							<systemPropertyVariables>
+								<swapper.jar>${project.build.directory}/${project.build.finalName}.jar</swapper.jar>
+							</systemPropertyVariables>
+						</configuration>
 					</execution>
 				</executions>
 			</plugin>
