@@ -5,9 +5,10 @@ import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import net.bytebuddy.agent.ByteBuddyAgent;
 import w.Global;
-import w.core.constant.Codes;
+import w.core.Engine;
 import w.web.message.ChangeBodyMessage;
 import w.web.message.ChangeResultMessage;
 import w.util.RequestUtils;
@@ -16,7 +17,82 @@ import java.util.HashSet;
 import java.lang.instrument.Instrumentation;
 
 public class McpDispatcherTest {
+    @org.junit.jupiter.api.Test
+    void resolvesLegacyAndNamedEngines() {
+        Engine[] expected = {Engine.JAVASSIST, Engine.ASM, Engine.GROOVY};
+        for (int i = 0; i < expected.length; i++) {
+            String legacy = "{\"mode\":" + i + "}";
+            String named = "{\"engine\":\"" + expected[i].label() + "\"}";
+            Assertions.assertEquals(expected[i], JSON.parseObject(legacy, ChangeBodyMessage.class).resolveEngine());
+            Assertions.assertEquals(expected[i], JSON.parseObject(legacy, ChangeResultMessage.class).resolveEngine());
+            Assertions.assertEquals(expected[i], JSON.parseObject(named, ChangeBodyMessage.class).resolveEngine());
+            Assertions.assertEquals(expected[i], JSON.parseObject(named, ChangeResultMessage.class).resolveEngine());
+        }
+        Assertions.assertEquals(Engine.ASM, Engine.replacement(" ASM ", 1));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> Engine.replacement("asm", 0));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> Engine.replacement(null, 3));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> Engine.replacement("kotlin", null));
+        Assertions.assertEquals(Engine.JANINO, Engine.exec(null));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> Engine.exec("asm"));
+    }
+
     private final McpDispatcher dispatcher = new McpDispatcher();
+
+    static String previewFixture(String input) {
+        return String.valueOf(input.length());
+    }
+
+    @Test
+    void previewsMethodAndCalleeWithoutInstalling() throws Exception {
+        Instrumentation previous = Global.instrumentation;
+        try {
+            Global.instrumentation = ByteBuddyAgent.install();
+            JSONObject args = new JSONObject();
+            args.put("className", getClass().getName());
+            args.put("method", "previewFixture");
+            args.put("paramTypes", java.util.Collections.singletonList("java.lang.String"));
+            for (String expected : new String[]{"java.lang.String", "int"}) {
+                String request = "{'jsonrpc':'2.0','id':1,'method':'tools/call','params':"
+                        + "{'name':'change_return_types','arguments':" + args.toJSONString() + "}}";
+                JSONObject result = JSON.parseObject(globalJson(dispatcher.dispatch(request)))
+                        .getJSONObject("result").getJSONObject("structuredContent");
+                Assertions.assertEquals(java.util.Collections.singletonList(expected), result.getJSONArray("data"));
+                args.put("innerClassName", "*");
+                args.put("innerMethod", "length");
+            }
+        } finally {
+            Global.instrumentation = previous;
+        }
+    }
+
+    @Test
+    void missingKotlinExplainsInstallationWithoutDownloading(@org.junit.jupiter.api.io.TempDir java.nio.file.Path empty)
+            throws Exception {
+        String previous = System.setProperty("swapper.kotlin.dir", empty.toString());
+        try {
+            String request = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\","
+                    + "\"params\":{\"name\":\"kotlin_plugin\",\"arguments\":{}}}";
+            JSONObject result = JSON.parseObject(globalJson(dispatcher.dispatch(request)))
+                    .getJSONObject("result").getJSONObject("structuredContent").getJSONObject("data");
+            Assertions.assertEquals("missing", result.getString("state"));
+            String exec = request.replace("kotlin_plugin", "exec")
+                    .replace("\"arguments\":{}", "\"arguments\":{\"engine\":\"kotlin\",\"body\":\"fun exec() = 1\"}");
+            JSONObject failure = JSON.parseObject(globalJson(dispatcher.dispatch(exec)))
+                    .getJSONObject("result").getJSONObject("structuredContent");
+            Assertions.assertFalse(failure.getBooleanValue("success"));
+            String message = failure.getString("message");
+            Assertions.assertTrue(message.contains("Kotlin support missing"), message);
+            if (result.getBooleanValue("canDownload")) {
+                Assertions.assertTrue(message.contains(result.getString("command")), message);
+                Assertions.assertTrue(message.contains("wget") && message.contains("Download Kotlin support"), message);
+                Assertions.assertTrue(message.contains(empty.toString()), message);
+            }
+            Assertions.assertTrue(empty.toFile().list().length == 0);
+        } finally {
+            if (previous == null) System.clearProperty("swapper.kotlin.dir");
+            else System.setProperty("swapper.kotlin.dir", previous);
+        }
+    }
 
     @Test
     void rejectsRemovedWatchArgumentsBeforeInstallation() throws Exception {
@@ -90,6 +166,7 @@ public class McpDispatcherTest {
         Assertions.assertTrue(tools.stream().map(it -> ((JSONObject) it).getString("name")).anyMatch("list_classloaders"::equals));
         for (String name : new String[]{"watch", "outer_watch", "line_watch"}) {
             JSONObject props = findTool(tools, name).getJSONObject("inputSchema").getJSONObject("properties");
+            Assertions.assertEquals("string", props.getJSONObject("script").getString("type"));
             Assertions.assertEquals("string", props.getJSONObject("groovy").getString("type"));
             if ("line_watch".equals(name)) {
                 Assertions.assertFalse(props.containsKey("scriptOnly"), "a line script always replaces the output");
@@ -158,12 +235,18 @@ public class McpDispatcherTest {
                 .getJSONObject("printLvt"));
 
         for (String name : new String[]{"change_body", "change_result"}) {
+            String warning = findTool(tools, name).getString("description");
+            Assertions.assertTrue(warning.contains("converts return values at runtime"));
+            Assertions.assertTrue(warning.contains("caller gets an exception"));
+            Assertions.assertTrue(warning.contains("Test before using in production"));
+            Assertions.assertTrue(warning.contains("ASM or Javassist"));
             JSONObject props = findTool(tools, name).getJSONObject("inputSchema").getJSONObject("properties");
             Assertions.assertTrue(props.getJSONObject("mode").getString("description").contains("2 means Groovy (default)"));
-            Assertions.assertTrue(props.getJSONObject("body").getString("description").contains("Groovy mode 2"));
+            Assertions.assertTrue(props.getJSONObject("body").getString("description").contains("Groovy (default)"));
+            Assertions.assertEquals("groovy", props.getJSONObject("engine").getString("default"));
         }
-        Assertions.assertEquals(Codes.CHANGE_MODE_GROOVY, JSON.parseObject("{}", ChangeBodyMessage.class).getMode());
-        Assertions.assertEquals(Codes.CHANGE_MODE_GROOVY, JSON.parseObject("{}", ChangeResultMessage.class).getMode());
+        Assertions.assertEquals(Engine.GROOVY, JSON.parseObject("{}", ChangeBodyMessage.class).resolveEngine());
+        Assertions.assertEquals(Engine.GROOVY, JSON.parseObject("{}", ChangeResultMessage.class).resolveEngine());
         JSONObject changeResult = findTool(tools, "change_result");
         Assertions.assertTrue(changeResult.getJSONObject("inputSchema").getJSONObject("properties").containsKey("includeNested"));
         Assertions.assertNotNull(changeResult);
@@ -188,8 +271,19 @@ public class McpDispatcherTest {
         Assertions.assertTrue(groovyResultBody.contains("there is no automatic retry"));
         Assertions.assertTrue(groovyResultBody.contains("script return value is discarded"));
 
+        for (String tool : new String[]{"watch", "outer_watch", "line_watch"}) {
+            JSONObject engine = findTool(tools, tool).getJSONObject("inputSchema")
+                    .getJSONObject("properties").getJSONObject("engine");
+            Assertions.assertEquals("groovy", engine.getString("default"));
+            Assertions.assertTrue(engine.getJSONArray("enum").contains("kotlin"));
+            Assertions.assertEquals("object", findTool(tools, tool).getJSONObject("inputSchema")
+                    .getJSONObject("properties").getJSONObject("libraries").getString("type"));
+        }
         JSONObject eval = findTool(tools, "eval");
         Assertions.assertNotNull(eval);
+        Assertions.assertEquals("[\"groovy\"]", eval.getJSONObject("inputSchema").getJSONObject("properties")
+                .getJSONObject("engine").getJSONArray("enum").toJSONString());
+        Assertions.assertThrows(IllegalArgumentException.class, () -> Engine.eval("kotlin"));
         Assertions.assertTrue(eval.getString("description").contains("ctx.getBean"));
         Assertions.assertTrue(eval.getString("description").contains("interactive binding"));
         Assertions.assertTrue(eval.getJSONObject("inputSchema")
@@ -201,6 +295,8 @@ public class McpDispatcherTest {
                 .getJSONObject("properties").getJSONObject("classLoaderHash"));
 
         JSONObject exec = findTool(tools, "exec");
+        Assertions.assertTrue(exec.getJSONObject("inputSchema").getJSONObject("properties")
+                .getJSONObject("engine").getJSONArray("enum").contains("kotlin"));
         Assertions.assertNotNull(exec.getJSONObject("inputSchema")
                 .getJSONObject("properties").getJSONObject("classLoaderHash"));
 
@@ -343,6 +439,27 @@ public class McpDispatcherTest {
         } finally {
             Global.instrumentation = previous;
         }
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "swapper.test.kotlin", matches = "true")
+    void kotlinExecRunsPackagedFileWithHelper() throws Exception {
+        String request = "{\"jsonrpc\":\"2.0\",\"id\":\"kt\",\"method\":\"tools/call\","
+                + "\"params\":{\"name\":\"exec\",\"arguments\":{"
+                + "\"engine\":\"kotlin\",\"libraries\":{\"tenant\":\"package util\\nobject tenant { fun <T> run(f: () -> T) = f() }\","
+                + "\"other\":\"package util\\nfun exec() = 0\\nfun value() = 42\"},"
+                + "\"body\":\"package demo\\nimport util.*\\nfun exec() = tenant.run { value() }\"}}}";
+        JSONObject response = JSON.parseObject(globalJson(dispatcher.dispatch(request)));
+        JSONObject content = response.getJSONObject("result").getJSONObject("structuredContent");
+        Assertions.assertEquals("42", content.getString("data"), content.toString());
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "swapper.test.kotlin", matches = "true")
+    void kotlinExecRequiresTopLevelNoArgEntry() {
+        IllegalArgumentException failure = Assertions.assertThrows(IllegalArgumentException.class,
+                () -> w.core.KotlinExec.execute("fun exec(arg: Int) = arg", getClass().getClassLoader()));
+        Assertions.assertTrue(failure.getMessage().contains("fun exec()"));
     }
 
     @Test

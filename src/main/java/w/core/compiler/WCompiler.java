@@ -106,7 +106,8 @@ public class WCompiler {
             if (pureClassName.contains("##Lambda_") || !pureClassName.startsWith(entrypoint)) {
                 return false;
             }
-            return loadInnerClassChain(pureClassName, entrypoint, classLoader, needReDecompile);
+            return loadInnerClassChain(pureClassName, entrypoint, classLoader, needReDecompile,
+                    new HashSet<>(), classes.keySet());
         });
 
         if (needReDecompile.get()) {
@@ -121,21 +122,15 @@ public class WCompiler {
      * would otherwise exceed the retry limit and fail the decompile. Loading the whole chain in
      * one request lets the retry loop converge after a single pass.
      */
-    private static boolean loadInnerClassChain(String rootClassName, String entrypoint,
-                                               ClassLoader classLoader, AtomicBoolean needReDecompile) {
-        Set<String> visited = new HashSet<>();
-        return loadInnerClassChain0(rootClassName, entrypoint, classLoader, needReDecompile, visited);
-    }
-
-    private static boolean loadInnerClassChain0(String pureClassName, String entrypoint,
+    private static boolean loadInnerClassChain(String pureClassName, String entrypoint,
                                                 ClassLoader classLoader, AtomicBoolean needReDecompile,
-                                                Set<String> visited) {
+                                                Set<String> visited, Set<String> captured) {
         if (pureClassName.contains("##Lambda_") || !visited.add(pureClassName)) {
             return false;
         }
         boolean loadedAny = false;
-        // The entrypoint is being decompiled, so it is loaded even if the class cache is not refreshed yet.
-        if (!pureClassName.equals(entrypoint) && !Global.allLoadedClasses.containsKey(pureClassName)) {
+        // Only bytecode captured for this request is available to the decompiler.
+        if (!pureClassName.equals(entrypoint) && !captured.contains(pureClassName)) {
             try {
                 Class.forName(pureClassName, true, classLoader);
                 needReDecompile.set(true);
@@ -147,7 +142,7 @@ public class WCompiler {
             }
         }
         for (String nested : findReferencedNestedClasses(pureClassName, entrypoint, classLoader)) {
-            loadedAny |= loadInnerClassChain0(nested, entrypoint, classLoader, needReDecompile, visited);
+            loadedAny |= loadInnerClassChain(nested, entrypoint, classLoader, needReDecompile, visited, captured);
         }
         return loadedAny;
     }

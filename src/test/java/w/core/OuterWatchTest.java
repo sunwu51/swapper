@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import w.Global;
 import w.core.diagnostic.DiagnosticRuntime;
 import w.core.model.OuterWatchResult;
@@ -200,6 +201,32 @@ public class OuterWatchTest {
 
         Assertions.assertTrue(swapper.swap(msg).isSuccess());
         Assertions.assertDoesNotThrow(target::printlnWithLaterLocals);
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "swapper.test.kotlin", matches = "true")
+    void kotlinOuterWatchExposesLocalsAndMdc() {
+        OuterWatchMessage msg = new OuterWatchMessage();
+        msg.setSignature("w.core.WatchTarget#callOw1WithLocals");
+        msg.setInnerSignature("*#ow1");
+        msg.setPrintLvt(true);
+        msg.setScriptOnly(true);
+        msg.setEngine("kotlin");
+        msg.setLibraries(java.util.Collections.singletonMap("checks", "fun valid(line: Int) = line > 0"));
+        msg.setScript("check(valid(line))\n"
+                + "val sum = (locals[\"a\"] as Int) + (locals[\"b\"] as Int)\n"
+                + "return sum.toString() + \"|\" + mdc[\"requestId\"]");
+        SwapResult installed = swapper.swap(msg);
+        Assertions.assertTrue(installed.isSuccess(), installed.getMessage());
+        try {
+            MDC.put("requestId", "outer");
+            Assertions.assertEquals(31, target.callOw1WithLocals());
+            Assertions.assertTrue(Global.readLogs(msg.getId(), 0, 20, 0).stream()
+                    .anyMatch(log -> "30|outer".equals(log.get("content"))));
+        } finally {
+            MDC.clear();
+            Global.reset();
+        }
     }
 
     @Test

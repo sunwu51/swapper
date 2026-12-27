@@ -1,7 +1,7 @@
 package w.web.message;
 
 import lombok.Data;
-import w.core.constant.Codes;
+import w.core.Engine;
 
 import java.util.List;
 
@@ -17,7 +17,13 @@ public class ChangeBodyMessage extends ClassTargetMessage implements RequestMess
     String method;
     List<String> paramTypes;
     String body;
-    int mode = Codes.CHANGE_MODE_GROOVY;
+    String engine;
+    Integer mode;
+
+    public Engine resolveEngine() {
+        return Engine.replacement(engine, mode);
+    }
+
     {
         type = MessageType.CHANGE_BODY;
     }

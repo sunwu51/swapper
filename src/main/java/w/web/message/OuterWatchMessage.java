@@ -8,7 +8,7 @@ import lombok.Data;
  * @date 2023/11/26 19:49
  */
 @Data
-public class OuterWatchMessage extends ClassTargetMessage implements RequestMessage {
+public class OuterWatchMessage extends WatchScriptMessage {
     {
         type = MessageType.OUTER_WATCH;
     }
@@ -27,8 +27,6 @@ public class OuterWatchMessage extends ClassTargetMessage implements RequestMess
     boolean includeNested = true;
 
     boolean printLvt;
-
-    String groovy;
 
     boolean scriptOnly;
 

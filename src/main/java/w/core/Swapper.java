@@ -220,7 +220,6 @@ public class Swapper {
                             "decompile exceeded " + MAX_DECOMPILE_RETRIES + " inner class retries"));
                     break;
                 }
-                Global.fillLoadedClasses();
                 LinkedHashSet<Class<?>> retryClasses = decompileClasses(transformer, classes);
                 if (retryClasses.size() <= previousClassCount) {
                     applyResults.add(TransformApplyResult.failure(target, transformer.getUuid(),
@@ -270,9 +269,9 @@ public class Swapper {
                                                       Set<Class<?>> primaryClasses) {
         LinkedHashSet<Class<?>> result = new LinkedHashSet<>();
         String outerClassName = transformer.getClassName();
-        Global.allLoadedClasses.entrySet().stream()
-                .filter(entry -> isDecompileRelatedClass(outerClassName, entry.getKey()))
-                .flatMap(entry -> entry.getValue().stream())
+        // A live snapshot includes temporary script closures without retaining them globally.
+        java.util.Arrays.stream(Global.instrumentation.getAllLoadedClasses())
+                .filter(type -> isDecompileRelatedClass(outerClassName, type.getName()))
                 .filter(transformer::matchesTargetClassLoader)
                 .filter(Global::isModifiableClass)
                 .forEach(result::add);

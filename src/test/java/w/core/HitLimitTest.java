@@ -12,6 +12,7 @@ import w.web.message.ClassTargetMessage;
 import w.web.message.OuterWatchMessage;
 import w.web.message.TraceMessage;
 import w.web.message.WatchMessage;
+import w.web.message.WatchScriptMessage;
 
 import java.lang.instrument.Instrumentation;
 
@@ -76,6 +77,24 @@ class HitLimitTest {
     }
 
     @Test
+    void skippedCallsDoNotConsumeDefaultOrExplicitQuota() {
+        System.clearProperty("maxHit");
+        for (WatchScriptMessage message : new WatchScriptMessage[]{watch(0), outerWatch(1)}) {
+            target.hide = true;
+            message.setGroovy("if (target.hide) return skip(); return null");
+            Assertions.assertTrue(Swapper.getInstance().swap(message).isSuccess());
+            for (int i = 0; i < 101; i++) target.outer();
+            Assertions.assertEquals(1, Global.transformers.size());
+            target.hide = false;
+            int limit = message instanceof WatchMessage ? 100 : 1;
+            for (int i = 1; i < limit; i++) target.outer();
+            Assertions.assertEquals(1, Global.transformers.size());
+            target.outer();
+            Assertions.assertTrue(Global.transformers.isEmpty());
+        }
+    }
+
+    @Test
     void rejectsNegativeLimit() {
         for (ClassTargetMessage message : new ClassTargetMessage[]{watch(-1), outerWatch(-1), trace(-1)}) {
             Assertions.assertFalse(Swapper.getInstance().swap(message).isSuccess());
@@ -114,6 +133,8 @@ class HitLimitTest {
     }
 
     static class HitTarget {
+        public boolean hide;
+
         int outer() {
             return inner() + 1;
         }

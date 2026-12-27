@@ -95,8 +95,9 @@ Call `tools/list` for the full schemas. Parameters in **bold** are required. Two
 
 | Tool | Purpose | Parameters |
 | --- | --- | --- |
-| `watch` | Log arguments, result, exception and cost of a method | **`signature`** (`pkg.Class#method`), `minCost` (ms), `printFormat` (1 toString, default; 2 JSON), `depthForJson` (default 3), `groovy`, `scriptOnly`, `maxHit`, `logId`, `classLoaderHash` |
-| `outer_watch` | Log calls to an inner method made inside an outer method | **`signature`**, **`innerSignature`** (`*#method` matches any owner), `printFormat`, `depthForJson`, `includeNested` (default true), `printLvt` (capture local variables), `groovy`, `scriptOnly`, `maxHit`, `logId`, `classLoaderHash` |
+| `watch` | Log arguments, result, exception and cost of a method | **`signature`** (`pkg.Class#method`), `minCost` (ms), `printFormat` (1 toString, default; 2 JSON), `depthForJson` (default 3), `engine`, `script`, `groovy`, `scriptOnly`, `maxHit`, `logId`, `classLoaderHash` |
+| `outer_watch` | Log calls to an inner method made inside an outer method | **`signature`**, **`innerSignature`** (`*#method` matches any owner), `printFormat`, `depthForJson`, `includeNested` (default true), `printLvt` (capture local variables), `engine`, `script`, `groovy`, `scriptOnly`, `maxHit`, `logId`, `classLoaderHash` |
+| `line_watch` | Read live locals before a source line | **`signature`**, **`line`**, `descriptor`, `engine`, `script`, `groovy`, `printFormat`, `depthForJson`, `maxHit`, `logId`, `classLoaderHash` |
 | `trace` | Log the cost of each call made inside a method | **`signature`**, `minCost`, `ignoreZero`, `includeNested` (default true), `maxHit`, `logId`, `classLoaderHash` |
 | `monitor` | Count calls, exceptions, QPS and latency (min/avg/max, P50/P95/P99) of a method for a fixed time, then log one summary and uninstall | **`signature`**, `duration` (seconds, default 60, max 3600), `logId`, `classLoaderHash` |
 
@@ -106,26 +107,28 @@ Hits are asynchronous. Read them with `read_logs`. `watch`, `outer_watch` and `t
 
 | Tool | Purpose | Parameters |
 | --- | --- | --- |
-| `change_body` | Replace a whole method body | **`className`**, **`method`**, **`paramTypes`** (`[]` for no arguments), **`body`**, `mode`, `logId`, `classLoaderHash` |
-| `change_result` | Replace the result of a call made inside a method | **`className`**, **`method`**, **`paramTypes`**, **`innerClassName`** (`*` matches any owner), **`innerMethod`**, **`body`**, `mode`, `includeNested` (default true), `logId`, `classLoaderHash` |
+| `change_body` | Replace a whole method body | **`className`**, **`method`**, **`paramTypes`** (`[]` for no arguments), **`body`**, `engine`, `logId`, `classLoaderHash` |
+| `change_result` | Replace the result of a call made inside a method | **`className`**, **`method`**, **`paramTypes`**, **`innerClassName`** (`*` matches any owner), **`innerMethod`**, **`body`**, `engine`, `includeNested` (default true), `logId`, `classLoaderHash` |
 | `replace_class` | Replace a loaded class | **`className`**, **`content`** (base64 of the `.class` file), `logId`, `classLoaderHash` |
 
-`mode` selects the language of `body`:
+`engine` selects the language of `body`:
 
-| `mode` | Engine | `body` |
+| `engine` | Engine | `body` |
 | --- | --- | --- |
-| `2` (default) | Groovy | A script using `target`, `args`, `ctx` and `mdc`. In `change_result`, `proceed()` calls the original. |
-| `1` | ASM | Java source. In `change_body` it is the method body, where `$1`, `$2`, ... are the arguments, in `change_result` use `$1`, `$_` and `$proceed()`. |
-| `0` | Javassist | Java source, with the same `$` variables. |
+| `groovy` (default) | Groovy | A script using `target`, `args`, `ctx` and `mdc`. In `change_result`, `proceed()` calls the original. |
+| `asm` | ASM | Java source. In `change_body` it is the method body, where `$1`, `$2`, ... are the arguments, in `change_result` use `$1`, `$_` and `$proceed()`. |
+| `javassist` | Javassist | Java source, with the same `$` variables. |
 
-Always pass `mode` when `body` is Java. Uncaught errors in a Groovy script propagate to the application.
+Always pass `engine` when `body` is Java. Uncaught errors in a Groovy script propagate to the application.
+
+Legacy numeric `mode` still works for both changes (0 Javassist, 1 ASM, 2 Groovy). If both fields are present they must agree. `exec` defaults to `engine: "janino"` and ignores its old reserved `mode`.
 
 ### Execute
 
 | Tool | Purpose | Parameters |
 | --- | --- | --- |
-| `eval` | Run Groovy, or a shell command when prefixed with `!` | **`body`**, `logId`, `classLoaderHash` |
-| `exec` | Compile and run the Java class `w.Exec` | **`body`** (full class source), `logId`, `classLoaderHash` |
+| `eval` | Evaluate Groovy with persistent bindings per ClassLoader. Groovy accepts `!` for shell commands | **`body`**, `engine`, `logId`, `classLoaderHash` |
+| `exec` | Run Java `w.Exec` (Janino) or a Kotlin file | **`body`** (complete source), `engine`, `logId`, `classLoaderHash` |
 | `groovy_library` | Manage Groovy functions shared by scripts | **`action`**, `namespace`, `source`, `function`, `args`, `classLoaderHash` |
 
 `groovy_library` actions:
@@ -138,7 +141,43 @@ Always pass `mode` when `body` is Java. Uncaught errors in a Groovy script propa
 | `publish` | Register or replace a module | `namespace`, `source` |
 | `unload` | Remove a module. Refused while an active script uses it. | `namespace` |
 
-Published functions can be called by name, e.g. `demo.add(1, 2)`, in `eval`, `watch`, `outer_watch`, and Groovy `change_body` and `change_result`. Modules are kept in the memory of the target JVM.
+Groovy scripts in `eval`, `watch`, `outer_watch`, `line_watch`, `change_body` and `change_result` can call published functions such as `demo.add(1, 2)`. Modules are kept in the memory of the target JVM.
+
+### Optional Kotlin engine
+
+Each new release pairs `swapper.jar` with an optional `swapper-kotlin.jar` (~63 MiB). Selecting Kotlin checks local status only. Click **Download Kotlin support** to have the target JVM download its matching GitHub release. The UI shows transferred bytes, percentage, SHA-256 verification and installation. Retry failed downloads from the same panel.
+
+For manual setup call the MCP tool `kotlin_plugin` with `{"action":"status"}`. Run the returned `command` (wget) on the target host as the JVM user, or copy the matching jar to `archive` offline. The next Kotlin call verifies and extracts it locally. When explicitly requested, `{"action":"install"}` starts installation. Poll status for progress. TUI users can use KotlinPlugin.
+
+The default location is `~/.swapper/plugins/kotlin/2.4.21/v<Swapper version>/`. Override the base with `-Dswapper.kotlin.dir=/path/to/jars`. Existing unpacked plugin directories still work. For source builds without a pinned companion hash, install with `./mvnw -f plugins/kotlin/pom.xml package`. Test with `./mvnw -Dswapper.test.kotlin=true test`.
+
+Select Kotlin in the Web UI or TUI, or pass these MCP arguments for `exec` and `watch` respectively.
+
+```json
+{"engine":"kotlin","body":"fun exec() = listOf(1, 2, 3).sum()"}
+```
+
+```json
+{"signature":"pkg.Service#run","engine":"kotlin","script":"if (cost < 100L) skip() else result","scriptOnly":true}
+```
+
+Each Kotlin Exec and each Watch installation starts a compiler process on the target host (45 s timeout, 512 MiB heap limit). The target JVM loads the standard library and compiled code. Watch hits run the compiled function synchronously. Kotlin Exec accepts a complete file with a public top-level zero-argument `fun exec()`. It has no injected bindings. Each run is independent and returns non-null, non-Unit results as text. Watch scripts get fresh bindings per hit. Use leading imports on separate lines and a final expression or `return`. Kotlin interprets `!` as negation. The legacy `groovy` field is an alternative to `script` for Groovy.
+
+Kotlin Watch exposes `ctx` as `ApplicationContext?` when the target loader can load the Spring interface (use `ctx?.getBean("myBean")`), otherwise as `Any?`, `mdc` as `Map<String, String>` and the selected `classLoader`. Watch and OuterWatch also expose `target`, `args`, `result`, `error` and `cost` in milliseconds. OuterWatch adds `line` and, with `printLvt`, `locals`. LineWatch exposes `target`, `line` and `locals` and prints just the result. Use `locals["order"] as? Order` for a typed local. For Groovy and Kotlin, returning `skip()` suppresses output without consuming the default or custom `maxHit` limit.
+
+The compiler uses the target JVM's Java executable by default. Set `-Dswapper.kotlin.java=/path/to/java` to select another JDK. The agent sends an ordered classpath to the compiler plugin, including target loader directories, ordinary JARs, Spring Boot nested roots and the agent API. Nested JARs must be STORED. Scripts reuse the target Kotlin standard library when visible, otherwise they use the plugin standard library. Reinstall older plugins to include `plugins/swapper-classpath.jar`. For custom loaders, use `-Dswapper.kotlin.classpath=...` to supplement missing paths using the platform path separator. The selected loader must resolve those classes at runtime.
+
+### Kotlin source libraries
+
+In **Library → Kotlin**, save a complete Kotlin file locally, then select it in Kotlin Exec, Watch, OuterWatch or LineWatch. The browser stores sources for the current origin. Only selected files are sent. Select all dependencies too. A file name identifies diagnostics, while Kotlin declarations define the names you call. Pass bindings such as `ctx` or `args` explicitly. An `object` can be shared by concurrent hits on one watch, so keep request data local.
+
+For MCP, pass `libraries` as a map of names to source strings. In the TUI paste that map into the Kotlin libraries JSON field. Names use up to 100 ASCII letters, digits or underscores and cannot start with a digit. The following Exec request returns 43.
+
+```json
+{"engine":"kotlin","libraries":{"tenant":"object tenant { fun <T> run(id: Long, block: (Long) -> T): T = block(id) }"},"body":"fun exec() = tenant.run(42L) { it + 1 }"}
+```
+
+For Watch use `script` instead of `body`, for example `tenant.run(42L) { result }`. Each installation compiles a snapshot with the script in a single compiler process. Changes or deletions affect future requests only. Reinstall a watch to update it. Only use trusted code.
 
 ### Inspect
 

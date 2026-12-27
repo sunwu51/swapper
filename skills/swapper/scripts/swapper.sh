@@ -7,7 +7,7 @@ Usage: swapper.sh [option] [jsonParam]
 
 Options:
   --tools --watch --outer-watch --trace --line-watch --monitor --logs --decompile
-  --find-subclasses --list-classloaders --list --eval --groovy-library --exec --change-body
+  --find-subclasses --list-classloaders --list --eval --kotlin-plugin --groovy-library --exec --change-return-types --change-body
   --change-result --replace-class --delete --reset
 
 Set SWAPPER_URL to override http://127.0.0.1:8000/mcp.
@@ -34,10 +34,12 @@ case "$option" in
   --decompile) method="tools/call"; tool="decompile" ;;
   --find-subclasses) method="tools/call"; tool="find_subclasses" ;;
   --list-classloaders) method="tools/call"; tool="list_classloaders" ;;
+  --kotlin-plugin) method="tools/call"; tool="kotlin_plugin" ;;
   --groovy-library) method="tools/call"; tool="groovy_library" ;;
   --list) method="tools/call"; tool="list_transformers" ;;
   --eval) method="tools/call"; tool="eval" ;;
   --exec) method="tools/call"; tool="exec" ;;
+  --change-return-types) method="tools/call"; tool="change_return_types" ;;
   --change-body) method="tools/call"; tool="change_body" ;;
   --change-result) method="tools/call"; tool="change_result" ;;
   --replace-class) method="tools/call"; tool="replace_class" ;;
@@ -60,6 +62,11 @@ jq -e 'type == "object"' >/dev/null <<<"$arguments" || {
   echo 'jsonParam must be a JSON object' >&2
   exit 65
 }
+
+if [[ "$option" == "--kotlin-plugin" && "$(jq -r '.action // "status"' <<<"$arguments")" == install && "${SWAPPER_CONFIRM:-}" != YES ]]; then
+  echo "Installation downloads the Kotlin support jar on the target host. Confirm first, then set SWAPPER_CONFIRM=YES." >&2
+  exit 77
+fi
 
 request_id="swapper-$(date +%s)-$$"
 if [[ "$method" == "tools/list" ]]; then

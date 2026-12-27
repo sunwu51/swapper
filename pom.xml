@@ -4,11 +4,13 @@
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>w</groupId>
 	<artifactId>swapper</artifactId>
-	<version>0.0.25</version>
+	<version>0.0.26</version>
 	<name>swapper</name>
 	<description>swapper</description>
 	<properties>
 		<java.version>1.8</java.version>
+		<kotlin.bundle.sha256></kotlin.bundle.sha256>
+		<kotlin.bundle.bytes>0</kotlin.bundle.bytes>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 	</properties>
@@ -119,6 +121,10 @@
 	<build>
 		<resources>
 			<resource>
+				<directory>src/main/release</directory>
+				<filtering>true</filtering>
+			</resource>
+			<resource>
 				<directory>src/main/resources</directory>
 				<excludes>
 					<exclude>nanohttpd/**</exclude>
@@ -205,6 +211,19 @@
 					</execution>
 				</executions>
 			</plugin>
+			<!-- Shade preserves STORED nested ZIPs while compressing normal classes and resources.
+			     JarInJarClassLoader needs the original byte offsets of W-INF/lib/*.jar. -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-jar-plugin</artifactId>
+				<version>3.4.2</version>
+				<configuration>
+					<forceCreation>true</forceCreation>
+					<archive>
+						<compress>false</compress>
+					</archive>
+				</configuration>
+			</plugin>
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-shade-plugin</artifactId>
@@ -269,6 +288,29 @@
 						<goals>
 							<goal>shade</goal>
 						</goals>
+					</execution>
+				</executions>
+			</plugin>
+			<!-- Only the shaded artifact exercises the nested JAR layout. -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<version>3.1.2</version>
+				<executions>
+					<execution>
+						<id>test-packaged-groovy</id>
+						<phase>package</phase>
+						<goals>
+							<goal>test</goal>
+						</goals>
+						<configuration>
+							<includes>
+								<include>**/PackagedGroovyIT.java</include>
+							</includes>
+							<systemPropertyVariables>
+								<swapper.jar>${project.build.directory}/${project.build.finalName}.jar</swapper.jar>
+							</systemPropertyVariables>
+						</configuration>
 					</execution>
 				</executions>
 			</plugin>

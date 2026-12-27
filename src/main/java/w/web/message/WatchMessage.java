@@ -8,7 +8,7 @@ import lombok.Data;
  * @date 2023/11/26 19:49
  */
 @Data
-public class WatchMessage extends ClassTargetMessage implements RequestMessage {
+public class WatchMessage extends WatchScriptMessage {
     {
         type = MessageType.WATCH;
     }
@@ -23,8 +23,6 @@ public class WatchMessage extends ClassTargetMessage implements RequestMessage {
     int depthForJson = 3;
 
     int minCost;
-
-    String groovy;
 
     boolean scriptOnly;
 

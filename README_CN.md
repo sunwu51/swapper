@@ -84,8 +84,9 @@ $ curl -X POST http://localhost:8000/mcp -H 'Content-Type: application/json' -d 
 
 | 工具 | 作用 | 参数 |
 | --- | --- | --- |
-| `watch` | 打印方法的入参、返回值、异常和耗时 | **`signature`**（`类名#方法名`）、`minCost`（毫秒）、`printFormat`（1 为 toString，默认；2 为 JSON）、`depthForJson`（默认 3）、`groovy`、`scriptOnly`、`maxHit`、`logId`、`classLoaderHash` |
-| `outer_watch` | 打印外层方法内对某个方法的调用 | **`signature`**、**`innerSignature`**（`*#方法名` 匹配任意类）、`printFormat`、`depthForJson`、`includeNested`（默认 true）、`printLvt`（捕获局部变量）、`groovy`、`scriptOnly`、`maxHit`、`logId`、`classLoaderHash` |
+| `watch` | 打印方法的入参、返回值、异常和耗时 | **`signature`**（`类名#方法名`）、`minCost`（毫秒）、`printFormat`（1 为 toString，默认；2 为 JSON）、`depthForJson`（默认 3）、`engine`、`script`、`groovy`、`scriptOnly`、`maxHit`、`logId`、`classLoaderHash` |
+| `outer_watch` | 打印外层方法内对某个方法的调用 | **`signature`**、**`innerSignature`**（`*#方法名` 匹配任意类）、`printFormat`、`depthForJson`、`includeNested`（默认 true）、`printLvt`（捕获局部变量）、`engine`、`script`、`groovy`、`scriptOnly`、`maxHit`、`logId`、`classLoaderHash` |
+| `line_watch` | 在指定源码行执行前读取局部变量 | **`signature`**、**`line`**、`descriptor`、`engine`、`script`、`groovy`、`printFormat`、`depthForJson`、`maxHit`、`logId`、`classLoaderHash` |
 | `trace` | 打印方法内每个调用的耗时 | **`signature`**、`minCost`、`ignoreZero`、`includeNested`（默认 true）、`maxHit`、`logId`、`classLoaderHash` |
 | `monitor` | 在固定时间内统计方法的调用次数、异常、QPS 和耗时（min/avg/max、P50/P95/P99），到期打印一次汇总并自动卸载 | **`signature`**、`duration`（秒，默认 60，最大 3600）、`logId`、`classLoaderHash` |
 
@@ -95,26 +96,28 @@ $ curl -X POST http://localhost:8000/mcp -H 'Content-Type: application/json' -d 
 
 | 工具 | 作用 | 参数 |
 | --- | --- | --- |
-| `change_body` | 替换整个方法体 | **`className`**、**`method`**、**`paramTypes`**（无参传 `[]`）、**`body`**、`mode`、`logId`、`classLoaderHash` |
-| `change_result` | 替换方法内某个调用的结果 | **`className`**、**`method`**、**`paramTypes`**、**`innerClassName`**（`*` 匹配任意类）、**`innerMethod`**、**`body`**、`mode`、`includeNested`（默认 true）、`logId`、`classLoaderHash` |
+| `change_body` | 替换整个方法体 | **`className`**、**`method`**、**`paramTypes`**（无参传 `[]`）、**`body`**、`engine`、`logId`、`classLoaderHash` |
+| `change_result` | 替换方法内某个调用的结果 | **`className`**、**`method`**、**`paramTypes`**、**`innerClassName`**（`*` 匹配任意类）、**`innerMethod`**、**`body`**、`engine`、`includeNested`（默认 true）、`logId`、`classLoaderHash` |
 | `replace_class` | 替换已加载的类 | **`className`**、**`content`**（`.class` 文件的 base64）、`logId`、`classLoaderHash` |
 
-`mode` 决定 `body` 用什么语言写：
+`engine` 决定 `body` 用什么语言写：
 
-| `mode` | 引擎 | `body` |
+| `engine` | 引擎 | `body` |
 | --- | --- | --- |
-| `2`（默认） | Groovy | Groovy 脚本，可用 `target`、`args`、`ctx`、`mdc`。`change_result` 中用 `proceed()` 调用原方法。 |
-| `1` | ASM | Java 代码。`change_body` 中是方法体，用 `$1`、`$2` 取方法参数，`change_result` 中使用 `$1`、`$_`、`$proceed()`。 |
-| `0` | Javassist | Java 代码，同样使用上述 `$` 变量。 |
+| `groovy`（默认） | Groovy | Groovy 脚本，可用 `target`、`args`、`ctx`、`mdc`。`change_result` 中用 `proceed()` 调用原方法。 |
+| `asm` | ASM | Java 代码。`change_body` 中是方法体，用 `$1`、`$2` 取方法参数，`change_result` 中使用 `$1`、`$_`、`$proceed()`。 |
+| `javassist` | Javassist | Java 代码，同样使用上述 `$` 变量。 |
 
-`body` 是 Java 代码时必须传 `mode`。Groovy 脚本里没有捕获的异常会直接抛给业务。
+`body` 是 Java 代码时必须传 `engine`。Groovy 脚本里没有捕获的异常会直接抛给业务。
+
+两种替换都兼容旧数字 `mode`（0 Javassist、1 ASM、2 Groovy）。同时传入两个字段时必须一致。`exec` 默认使用 `engine: "janino"`，旧的预留字段 `mode` 仍会被忽略。
 
 ### 执行
 
 | 工具 | 作用 | 参数 |
 | --- | --- | --- |
-| `eval` | 执行 Groovy，以 `!` 开头则执行 shell 命令 | **`body`**、`logId`、`classLoaderHash` |
-| `exec` | 编译并执行 Java 类 `w.Exec` | **`body`**（完整的类源码）、`logId`、`classLoaderHash` |
+| `eval` | 按 ClassLoader 保留 Groovy 交互上下文，Groovy 支持用 `!` 执行 shell 命令 | **`body`**、`engine`、`logId`、`classLoaderHash` |
+| `exec` | 运行 Java 类 `w.Exec`（Janino）或 Kotlin 文件 | **`body`**（完整源码）、`engine`、`logId`、`classLoaderHash` |
 | `groovy_library` | 管理脚本间共用的 Groovy 函数 | **`action`**、`namespace`、`source`、`function`、`args`、`classLoaderHash` |
 
 `groovy_library` 的 `action`：
@@ -127,7 +130,43 @@ $ curl -X POST http://localhost:8000/mcp -H 'Content-Type: application/json' -d 
 | `publish` | 注册或替换模块 | `namespace`、`source` |
 | `unload` | 删除模块，仍被生效中的脚本使用时会拒绝 | `namespace` |
 
-发布后的函数可以按名字调用，例如 `demo.add(1, 2)`，在 `eval`、`watch`、`outer_watch` 以及 Groovy 引擎的 `change_body`、`change_result` 中都能用。模块保存在目标 JVM 的内存里。
+发布后的函数可以按名字调用，例如 `demo.add(1, 2)`，在 `eval`、`watch`、`outer_watch`、`line_watch`、`change_body`、`change_result` 的 Groovy 脚本中都能用。模块保存在目标 JVM 的内存里。
+
+### 可选 Kotlin 引擎
+
+每个新版 Release 提供 `swapper.jar` 和可选的 `swapper-kotlin.jar`。普通使用只需主包。选择 Kotlin 时只查询本地状态，点击 **Download Kotlin support** 后才由目标 JVM 从同一 GitHub Release 下载约 63 MiB 的支持包。页面显示已下载字节、百分比、SHA-256 校验和安装状态。下载失败可重试。
+
+没有 Web UI 时，通过 MCP 工具 `kotlin_plugin` 传入 `{"action":"status"}`，获取目标 JVM 实际使用的 `command`（含 wget）、`archive` 路径和校验值。请以目标 JVM 的运行账号在目标机器上执行该命令。内网机器也可以把**同一 Release** 的支持包复制到该路径，无需自行解压，下一次使用 Kotlin 时会在本地校验并安装。经用户明确要求，也可用 `{"action":"install"}` 让目标 JVM 下载，再轮询 `status`。TUI 提供 KotlinPlugin 菜单。
+
+默认目录为 `~/.swapper/plugins/kotlin/2.4.21/v<Swapper版本>/`，根目录可通过 `-Dswapper.kotlin.dir=/path/to/jars` 修改。仍支持已有的解压目录。未附带配套校验值的源码构建使用 `./mvnw -f plugins/kotlin/pom.xml package` 安装。运行 `./mvnw -Dswapper.test.kotlin=true test` 可验证 Kotlin 集成。
+
+在 Web UI 或 TUI 中选择 Kotlin，或通过 MCP 分别给 `exec` 和 `watch` 传入以下参数。
+
+```json
+{"engine":"kotlin","body":"fun exec() = listOf(1, 2, 3).sum()"}
+```
+
+```json
+{"signature":"pkg.Service#run","engine":"kotlin","script":"if (cost < 100L) skip() else result","scriptOnly":true}
+```
+
+每次 Kotlin Exec 和安装 Watch 时都会在目标主机启动独立编译进程，超时 45 秒，堆上限 512 MiB。目标 JVM 加载标准库和编译产物，Watch 命中时在业务线程同步调用编译好的函数。Kotlin Exec 接收完整文件，入口为公开、无参的顶层函数 `fun exec()`。每次独立执行，不注入变量，非空且非 Unit 的结果以文本返回。Watch 脚本每次命中都使用独立变量。可在开头逐行写 `import`，最后一个表达式或 `return` 提供返回值。Kotlin 中的 `!` 表示逻辑取反。Groovy 仍可用旧字段 `groovy`，它与 `script` 互斥。
+
+目标加载器能加载 Spring 的 `ApplicationContext` 时，Kotlin Watch 的 `ctx` 类型为 `ApplicationContext?`，可直接写 `ctx?.getBean("myBean")`。否则保留 `Any?`。其他变量包括`mdc`（`Map<String, String>`）和选中的 `classLoader`。Watch 和 OuterWatch 还可用 `target`、`args`、`result`、`error` 和毫秒数 `cost`。OuterWatch 另有 `line`，开启 `printLvt` 后可用 `locals`。LineWatch 提供 `target`、`line` 和 `locals`，只打印脚本结果。可用 `locals["order"] as? Order` 转换类型，Groovy 和 Kotlin 脚本返回 `skip()` 时跳过本次输出，不占用默认或自定义的 `maxHit` 次数。
+
+编译器默认使用目标 JVM 的 Java，可用 `-Dswapper.kotlin.java=/path/to/java` 指定另一个 JDK。Agent 将目标加载器及其父加载器的目录、普通 JAR、Spring Boot 嵌套路径和 Swapper API 组成有序的编译路径。外层以 STORED 保存的嵌套 JAR 可直接读取，无需解包。脚本优先复用目标加载器可见的 Kotlin 标准库，缺失时使用插件标准库。旧插件需重新安装以生成 `plugins/swapper-classpath.jar`。自定义加载器未公开的路径可通过 `-Dswapper.kotlin.classpath=...` 补充，使用系统路径分隔符。运行时目标加载器也必须能解析这些业务类。
+
+### Kotlin 源码库
+
+在 **Library → Kotlin** 保存完整 Kotlin 文件，在 Kotlin Exec、Watch、OuterWatch 或 LineWatch 中勾选要用的库和依赖。源码保存在当前浏览器的同源存储中，只随请求发送选中的文件。文件名用于错误定位，调用名由源码里的 `object`、函数和包名决定。库函数需要的 `ctx`、`args` 等变量由调用方显式传入。同一 Watch 的多个线程可能共用一个 `object`，避免把租户等请求状态存进单例字段。
+
+MCP 通过 `libraries` 传入文件名到源码的映射。TUI 的 Kotlin libraries JSON 字段只需填写这个映射。文件名限 1 到 100 个英文字母、数字或下划线，不能以数字开头。下面的 Exec 请求返回 43。
+
+```json
+{"engine":"kotlin","libraries":{"tenant":"object tenant { fun <T> run(id: Long, block: (Long) -> T): T = block(id) }"},"body":"fun exec() = tenant.run(42L) { it + 1 }"}
+```
+
+Watch 使用 `script`，例如 `tenant.run(42L) { result }`。每次安装时库和脚本一次编译，已有 Watch 不受库修改或删除影响，重新安装后才会更新。只使用可信源码。
 
 ### 查询
 

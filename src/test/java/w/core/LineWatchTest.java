@@ -8,6 +8,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -120,6 +121,24 @@ class LineWatchTest {
     }
 
     @Test
+    @EnabledIfSystemProperty(named = "swapper.test.kotlin", matches = "true")
+    void kotlinBindsOnlyLineValuesAndRejectsBadScriptsBeforeInstall() throws Exception {
+        LineWatchMessage request = at("branch", "marker");
+        request.setEngine("kotlin");
+        request.setScript("result");
+        SwapResult failed = Swapper.getInstance().swap(request);
+        Assertions.assertFalse(failed.isSuccess());
+        Assertions.assertTrue(failed.getMessage().contains("script:1:"), failed.getMessage());
+        Assertions.assertTrue(failed.getMessage().contains("result"), failed.getMessage());
+        request.setLibraries(java.util.Collections.singletonMap("math", "fun add(n: Int, wide: Long) = n + wide"));
+        request.setScript("val sum = add(locals[\"n\"] as Int, locals[\"wide\"] as Long)\n"
+                + "\"$line:$sum:\" + target?.javaClass?.simpleName");
+        install(request);
+        Assertions.assertEquals(8, target.branch(3));
+        Assertions.assertTrue(rawLogs(request).contains(request.getLine() + ":9:LineTarget"), rawLogs(request).toString());
+    }
+
+    @Test
     void groovyReplacesOrSkipsTheHit() throws Exception {
         LineWatchMessage text = at("branch", "marker");
         text.setGroovy("target.branch(5); return \"${line}:${locals.n + locals.wide}:${target.class.simpleName}:${mdc.size()}\"");
@@ -140,7 +159,8 @@ class LineWatchTest {
         Assertions.assertTrue(logs(only).isEmpty());
         List<String> raw = rawLogs(only).stream().map(s -> s.replaceAll("\\s", "")).collect(Collectors.toList());
         Assertions.assertTrue(raw.contains("{\"i\":1,\"sum\":0}") && raw.contains("{\"i\":2,\"sum\":1}"), raw.toString());
-        Assertions.assertEquals(2, raw.stream().filter(s -> s.startsWith("{")).count(), "skip() consumes a hit");
+        Assertions.assertTrue(raw.contains("{\"i\":3,\"sum\":3}"), raw.toString());
+        Assertions.assertEquals(3, raw.stream().filter(s -> s.startsWith("{")).count(), "skip() preserves the quota");
     }
 
     @Test

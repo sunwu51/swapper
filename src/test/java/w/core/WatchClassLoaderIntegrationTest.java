@@ -5,6 +5,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import w.Global;
 import w.core.model.SwapResult;
 import w.core.model.TraceTransformer;
@@ -98,6 +99,29 @@ class WatchClassLoaderIntegrationTest {
         List<Map<String, Object>> logs = Global.readLogs(traceId, 0, 100, 0);
         Assertions.assertEquals(1, logs.size());
         Assertions.assertTrue(String.valueOf(logs.get(0).get("content")).contains("req:[first]"));
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "swapper.test.kotlin", matches = "true")
+    void kotlinUsesSelectedIsolatedLoaderAndRestoresCallerContext() throws Exception {
+        byte[] bytes = TestLoaders.classBytes("w/core/LoaderWatchTarget.class");
+        ClassLoader loader = new TestLoaders.NullParentLoader(bytes);
+        Class<?> type = loader.loadClass("w.core.LoaderWatchTarget");
+        Object target = type.newInstance();
+        ClassLoader caller = Thread.currentThread().getContextClassLoader();
+        WatchMessage watch = message("kotlin-isolated-" + System.nanoTime());
+        watch.setClassLoaderHash(ClassTargetResolver.identityHash(loader));
+        watch.setEngine("kotlin");
+        watch.setScriptOnly(true);
+        watch.setScript("check(target?.javaClass === classLoader?.loadClass(\"w.core.LoaderWatchTarget\"))\n"
+                + "Thread.currentThread().contextClassLoader = classLoader\n"
+                + "listOf(args.first(), result).joinToString(\"|\")");
+        SwapResult installed = Swapper.getInstance().swap(watch);
+        Assertions.assertTrue(installed.isSuccess(), installed.getMessage());
+        Assertions.assertEquals("echo:ok", type.getMethod("echo", String.class).invoke(target, "ok"));
+        Assertions.assertSame(caller, Thread.currentThread().getContextClassLoader());
+        Assertions.assertTrue(Global.readLogs(watch.getId(), 0, 100, 0).stream()
+                .anyMatch(log -> "ok|echo:ok".equals(log.get("content"))));
     }
 
     @Test

@@ -5,8 +5,10 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import w.Global;
 import w.core.diagnostic.DiagnosticRuntime;
+import w.core.model.SwapResult;
 import w.core.model.WatchTransformer;
 import w.web.message.DecompileMessage;
 import w.web.message.WatchMessage;
@@ -120,6 +122,42 @@ public class WatchTest {
         msg.setSignature("w.core.WatchTarget#run");
         Assertions.assertTrue(swapper.swap(msg).isSuccess());
         target.run();
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "swapper.test.kotlin", matches = "true")
+    void kotlinWatchRunsWithLiveBindingsAndSkipsHits() {
+        WatchMessage msg = new WatchMessage();
+        msg.setSignature("w.core.WatchTarget#doubleMethodWithParams");
+        msg.setEngine("kotlin");
+        msg.setMaxHit(2);
+        msg.setLibraries(java.util.Collections.singletonMap("tenant",
+                "object tenant { fun <T> run(id: Long, block: () -> T): T { check(id == 42L); return block() } }"));
+        msg.setScript("import w.core.WatchTarget\n"
+                + "val x = (args[0] as DoubleArray)[0]\n"
+                + "if (x < 0) return skip()\n"
+                + "if (x == 0.0) throw IllegalStateException(\"zero\")\n"
+                + "check(target is WatchTarget && error == null && cost >= 0L)\n"
+                + "tenant.run(42L) { listOf(x, result).joinToString(\"|\") }");
+        SwapResult installed = swapper.swap(msg);
+        Assertions.assertTrue(installed.isSuccess(), installed.getMessage());
+        try {
+            Global.fillLoadedClasses();
+            Assertions.assertFalse(Global.allLoadedClasses.containsKey("SwapperScriptKt"));
+            Assertions.assertEquals(-1.0, target.doubleMethodWithParams(-1.0));
+            Assertions.assertEquals(0.0, target.doubleMethodWithParams(0.0));
+            Assertions.assertTrue(DiagnosticRuntime.isRegistered(installed.getTransformerId().toString()));
+            Assertions.assertEquals(0.25, target.doubleMethodWithParams(0.25));
+            Assertions.assertFalse(DiagnosticRuntime.isRegistered(installed.getTransformerId().toString()));
+            String logs = Global.readLogs(msg.getId(), 0, 100, 0).toString();
+            Assertions.assertTrue(logs.contains("kotlin:0.25|0.25"), logs);
+            Assertions.assertTrue(logs.contains("kotlin error: java.lang.IllegalStateException: zero"), logs);
+            Assertions.assertEquals(2L, Global.readLogs(msg.getId(), 0, 100, 0).stream()
+                    .filter(log -> String.valueOf(log.get("content")).startsWith("WatchTarget#doubleMethodWithParams,"))
+                    .count(), logs);
+        } finally {
+            Global.reset();
+        }
     }
 
     @Test

@@ -1,10 +1,11 @@
 package w.util;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.net.MalformedURLException;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.net.URLConnection;
@@ -12,395 +13,141 @@ import java.net.URLStreamHandler;
 import java.security.CodeSource;
 import java.security.cert.Certificate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Enumeration;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.jar.JarEntry;
-import java.util.jar.JarFile;
-import java.util.jar.JarInputStream;
 
 /**
- * @author Frank
- * @date 2025/05/20 01:07
+ * Loads classes and resources directly from STORED libraries in the agent JAR.
+ * Only their ZIP indexes live as long as the loader.
  */
 public class JarInJarClassLoader extends URLClassLoader {
-    private final static String PROTOCOL = "nestedjar";
-    /**
-     * The root jar url, e.g. swapper.jar
-     */
-    private final URL rootJarUrl;
-
-    /**
-     * The root jar file
-     */
-    private final JarFile rootJarFile;
-
-
-    private final Map<String, byte[]> classDataCache = new ConcurrentHashMap<>();
-
-    private final Map<String, List<URL>> resourceUrlCache = new ConcurrentHashMap<>();
+    private final CodeSource codeSource;
+    private final RandomAccessFile file;
+    private volatile List<Library> libraries;
 
     public JarInJarClassLoader(URL jarUrl, String entryPrefix, ClassLoader parent) throws IOException {
         super(new URL[0], parent);
-        this.rootJarUrl = jarUrl;
-        this.rootJarFile = new JarFile(jarUrl.getFile());
-        // Search all jars in rootJar!/entryPrefix/xx.jar, add to nestedJars
-        // And create nestedJarUrl add to the URLClassLoader.
-        loadAndPreprocessJars(entryPrefix);
-    }
-
-    private void loadAndPreprocessJars(String entryPrefix) throws IOException {
-        // search all jars
-        Enumeration<JarEntry> entries = rootJarFile.entries();
-        List<JarEntry> jarEntries = new ArrayList<>();
-
-        while (entries.hasMoreElements()) {
-            JarEntry entry = entries.nextElement();
-            if (entry.getName().startsWith(entryPrefix) && entry.getName().endsWith(".jar")) {
-                jarEntries.add(entry);
-            }
+        codeSource = new CodeSource(jarUrl, (Certificate[]) null);
+        try {
+            file = new RandomAccessFile(new File(jarUrl.toURI()), "r");
+        } catch (URISyntaxException | IllegalArgumentException e) {
+            throw new IOException("Invalid agent JAR URL " + jarUrl, e);
         }
-        // parallel process each jar
-        jarEntries.parallelStream().forEach(entry -> {
-            try {
-                preprocessJar(entry);
-            } catch (IOException e) {
-                throw new RuntimeException("Error preprocessing JAR: " + entry.getName() + ": " + e.getMessage());
+        try {
+            String prefix = entryPrefix.endsWith("/") || entryPrefix.isEmpty() ? entryPrefix : entryPrefix + "/";
+            Map<String, ZipIndex.Entry> jars = new ZipIndex(file).entries(
+                    name -> name.startsWith(prefix) && name.endsWith(".jar"));
+            List<Library> indexed = new ArrayList<>();
+            for (Map.Entry<String, ZipIndex.Entry> jar : jars.entrySet()) {
+                String path = jarUrl + "!/" + jar.getKey();
+                addURL(urlFor(path, jar.getValue()));
+                indexed.add(new Library(path, jar.getValue().nestedJar(jar.getKey())));
             }
-        });
-    }
-
-    private void preprocessJar(JarEntry jarEntry) throws IOException {
-        NestedJarEntry nestedJar = new NestedJarEntry(rootJarFile, jarEntry);
-        URL nestedJarUrl = new URL(PROTOCOL, "", -1,
-                rootJarUrl + "!/" + jarEntry.getName(), new Handler());
-        addURL(nestedJarUrl);
-
-        // read all jars in rootJar, and cache the resource to mem
-        byte[] jarContent = nestedJar.getContent();
-        try (InputStream is = new ByteArrayInputStream(jarContent);
-             JarInputStream jis = new JarInputStream(is)) {
-            JarEntry entry;
-            while ((entry = jis.getNextJarEntry()) != null) {
-                String name = entry.getName();
-                if (!entry.isDirectory()) {
-                    ByteArrayOutputStream baos = new ByteArrayOutputStream(
-                            entry.getSize() > 0 ? (int)entry.getSize() : 4096);
-                    byte[] buffer = new byte[8192];
-                    int bytesRead;
-                    while ((bytesRead = jis.read(buffer)) != -1) {
-                        baos.write(buffer, 0, bytesRead);
-                    }
-                    byte[] entryData = baos.toByteArray();
-                    if (name.endsWith(".class")) {
-                        String className = name.substring(0, name.length() - 6).replace('/', '.');
-                        synchronized (classDataCache) {
-                            classDataCache.putIfAbsent(className, entryData);
-                        }
-                    }
-                    try {
-                        URL resourceUrl = new URL(PROTOCOL, "", -1,
-                                rootJarUrl.toString() + "!/" + jarEntry.getName() + "!/" + name,
-                                new Handler(name, entryData));
-
-                        synchronized (resourceUrlCache) {
-                            resourceUrlCache
-                                    .computeIfAbsent(name, k -> new ArrayList<>())
-                                    .add(resourceUrl);
-                        }
-                    } catch (MalformedURLException e) {
-                        // URL is constructed from known-good parts, should never happen
-                    }
-                }
-            }
+            libraries = indexed;
+        } catch (IOException | RuntimeException e) {
+            file.close();
+            throw e;
         }
     }
-
 
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
-        byte[] classData = classDataCache.get(name);
-        if (classData != null) {
-            return defineClass(name, classData, 0, classData.length,
-                    new CodeSource(rootJarUrl, (Certificate[]) null));
+        String path = name.replace('.', '/') + ".class";
+        for (Library library : libraries) {
+            ZipIndex.Entry entry = library.entries.get(path);
+            if (entry != null) {
+                try {
+                    byte[] data = entry.readClass();
+                    return defineClass(name, data, 0, data.length, codeSource);
+                } catch (IOException e) {
+                    throw new ClassNotFoundException(name + " in " + library.path, e);
+                }
+            }
         }
         throw new ClassNotFoundException(name);
     }
 
     @Override
     public URL findResource(String name) {
-        List<URL> urls = resourceUrlCache.get(name);
-        if (urls != null && !urls.isEmpty()) {
-            return urls.get(0);
+        for (Library library : libraries) {
+            URL url = library.resource(name);
+            if (url != null) {
+                return url;
+            }
         }
         return null;
     }
 
     @Override
     public Enumeration<URL> findResources(String name) throws IOException {
-        List<URL> resources = new ArrayList<>();
-
-        List<URL> cachedUrls = resourceUrlCache.get(name);
-        if (cachedUrls != null) {
-            resources.addAll(cachedUrls);
+        List<URL> urls = new ArrayList<>();
+        for (Library library : libraries) {
+            URL url = library.resource(name);
+            if (url != null) {
+                urls.add(url);
+            }
         }
-        return new Enumeration<URL>() {
-            private final Iterator<URL> iterator = resources.iterator();
-            @Override
-            public boolean hasMoreElements() {
-                return iterator.hasNext();
-            }
-            @Override
-            public URL nextElement() {
-                return iterator.next();
-            }
-        };
+        return Collections.enumeration(urls);
     }
 
     @Override
     public void close() throws IOException {
+        libraries = Collections.emptyList();
         try {
-            classDataCache.clear();
-            resourceUrlCache.clear();
             super.close();
         } finally {
-            rootJarFile.close();
+            file.close();
         }
     }
 
-    private static class NestedJarEntry {
-        private final JarFile rootJarFile;
-        private final JarEntry jarEntry;
-        private byte[] cachedContent;
+    private static final class Library {
+        private final String path;
+        private final Map<String, ZipIndex.Entry> entries;
 
-        public NestedJarEntry(JarFile rootJarFile, JarEntry jarEntry) {
-            this.rootJarFile = rootJarFile;
-            this.jarEntry = jarEntry;
+        Library(String path, ZipIndex index) throws IOException {
+            this.path = path;
+            this.entries = index.entries(name -> true);
         }
 
-        public byte[] getContent() throws IOException {
-            if (cachedContent == null) {
-                synchronized (this) {
-                    if (cachedContent == null) {
-                        try (InputStream is = rootJarFile.getInputStream(jarEntry)) {
-                            int size = (int) jarEntry.getSize();
-                            if (size > 0) {
-                                cachedContent = new byte[size];
-                                int totalRead = 0;
-                                int bytesRead;
-                                while (totalRead < size &&
-                                        (bytesRead = is.read(cachedContent, totalRead, size - totalRead)) != -1) {
-                                    totalRead += bytesRead;
-                                }
-                            } else {
-                                ByteArrayOutputStream baos = new ByteArrayOutputStream(65536);
-                                byte[] buffer = new byte[16384];
-                                int bytesRead;
-                                while ((bytesRead = is.read(buffer)) != -1) {
-                                    baos.write(buffer, 0, bytesRead);
-                                }
-                                cachedContent = baos.toByteArray();
-                            }
+        URL resource(String name) {
+            ZipIndex.Entry entry = entries.get(name);
+            return entry == null ? null : urlFor(path + "!/" + name, entry);
+        }
+    }
+
+    private static URL urlFor(String path, ZipIndex.Entry entry) {
+        try {
+            return new URL("nestedjar", "", -1, path, new URLStreamHandler() {
+                @Override
+                protected URLConnection openConnection(URL url) {
+                    return new URLConnection(url) {
+                        @Override
+                        public void connect() {
+                            connected = true;
                         }
-                    }
-                }
-            }
-            return cachedContent;
-        }
-    }
-}
 
-class Handler extends URLStreamHandler {
-    private byte[] resourceData;
-
-    public Handler() {
-    }
-
-    public Handler(String resourceName, byte[] resourceData) {
-        this.resourceData = resourceData;
-    }
-
-    private static class CachedURLConnection extends URLConnection {
-        private final byte[] resourceData;
-
-        public CachedURLConnection(URL url, byte[] resourceData) {
-            super(url);
-            this.resourceData = resourceData;
-        }
-
-        @Override
-        public void connect() throws IOException {
-            connected = true;
-        }
-
-        @Override
-        public InputStream getInputStream() throws IOException {
-            return new ByteArrayInputStream(resourceData);
-        }
-
-        @Override
-        public int getContentLength() {
-            return resourceData.length;
-        }
-    }
-
-    @Override
-    protected URLConnection openConnection(URL url) throws IOException {
-        if (resourceData != null) {
-            return new CachedURLConnection(url, resourceData);
-        } else {
-            return new NestedJarURLConnection(url);
-        }
-    }
-
-    private static class NestedJarURLConnection extends URLConnection {
-        private static final String JAR_URL_SEPARATOR = "!/";
-
-        private String rootJarPath;
-        private String entryPath;
-        private String resourcePath;
-
-        /**
-         * if the URL is c:/app.jar!/W-INF/lib/groovy.jar!/org/apache/groovy/json/FastStringService.class
-         * rootJarPath:  c:/app.jar
-         * entryPath:    W-INF/lib/groovy.jar
-         * resourcePath: org/apache/groovy/json/FastStringService.class
-         *
-         * @param url
-         * @throws IOException
-         */
-        public NestedJarURLConnection(URL url) throws IOException {
-            super(url);
-            parseSpecs(url);
-        }
-
-        private void parseSpecs(URL url) throws IOException {
-            String spec = url.getPath();
-            // Make sure contains !/, the jar in jar splitter
-            int firstSeparatorIndex = spec.indexOf(JAR_URL_SEPARATOR);
-            if (firstSeparatorIndex == -1) {
-                throw new IOException("Invalid NestedJAR URL: " + url);
-            }
-            // Remove file: if contains
-            this.rootJarPath = spec.substring(0, firstSeparatorIndex);
-            if (rootJarPath.startsWith("file:")) {
-                rootJarPath = rootJarPath.substring(5);
-            }
-            String remaining = spec.substring(firstSeparatorIndex + JAR_URL_SEPARATOR.length());
-            // If there are another !/
-            int secondSeparatorIndex = remaining.indexOf(JAR_URL_SEPARATOR);
-            if (secondSeparatorIndex == -1) {
-                this.entryPath = remaining;
-                this.resourcePath = null;
-            } else {
-                this.entryPath = remaining.substring(0, secondSeparatorIndex);
-                this.resourcePath = remaining.substring(secondSeparatorIndex + JAR_URL_SEPARATOR.length());
-            }
-        }
-
-        @Override
-        public void connect() throws IOException {
-            if (connected) {
-                return;
-            }
-            connected = true;
-        }
-
-        @Override
-        public InputStream getInputStream() throws IOException {
-            JarFile rootJar = new JarFile(rootJarPath);
-            JarEntry nestedJarEntry = rootJar.getJarEntry(entryPath);
-
-            if (nestedJarEntry == null) {
-                rootJar.close();
-                throw new IOException("Cannot find entry: " + entryPath);
-            }
-
-            InputStream nestedJarStream = rootJar.getInputStream(nestedJarEntry);
-
-            if (resourcePath == null) {
-                return new CloseShieldInputStream(nestedJarStream, rootJar);
-            } else {
-                JarInputStream jis = new JarInputStream(nestedJarStream);
-                JarEntry entry;
-                while ((entry = jis.getNextJarEntry()) != null) {
-                    if (resourcePath.equals(entry.getName())) {
-                        ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                        byte[] buffer = new byte[8192];
-                        int bytesRead;
-                        while ((bytesRead = jis.read(buffer)) != -1) {
-                            baos.write(buffer, 0, bytesRead);
+                        @Override
+                        public InputStream getInputStream() throws IOException {
+                            connect();
+                            return entry.open();
                         }
-                        jis.close();
-                        rootJar.close();
-                        return new ByteArrayInputStream(baos.toByteArray());
-                    }
+
+                        @Override
+                        public int getContentLength() {
+                            return entry.size;
+                        }
+
+                        @Override
+                        public long getContentLengthLong() {
+                            return entry.size;
+                        }
+                    };
                 }
-                jis.close();
-                rootJar.close();
-                throw new IOException("Cannot find resource in NestedJar: " + resourcePath);
-            }
-        }
-
-        private static class CloseShieldInputStream extends InputStream {
-            private final InputStream delegate;
-            private final JarFile jarFile;
-
-            public CloseShieldInputStream(InputStream delegate, JarFile jarFile) {
-                this.delegate = delegate;
-                this.jarFile = jarFile;
-            }
-
-            @Override
-            public int read() throws IOException {
-                return delegate.read();
-            }
-
-            @Override
-            public int read(byte[] b) throws IOException {
-                return delegate.read(b);
-            }
-
-            @Override
-            public int read(byte[] b, int off, int len) throws IOException {
-                return delegate.read(b, off, len);
-            }
-
-            @Override
-            public long skip(long n) throws IOException {
-                return delegate.skip(n);
-            }
-
-            @Override
-            public int available() throws IOException {
-                return delegate.available();
-            }
-
-            @Override
-            public void close() throws IOException {
-                try {
-                    delegate.close();
-                } finally {
-                    jarFile.close();
-                }
-            }
-
-            @Override
-            public synchronized void mark(int readlimit) {
-                delegate.mark(readlimit);
-            }
-
-            @Override
-            public synchronized void reset() throws IOException {
-                delegate.reset();
-            }
-
-            @Override
-            public boolean markSupported() {
-                return delegate.markSupported();
-            }
+            });
+        } catch (MalformedURLException e) {
+            throw new IllegalArgumentException("Invalid nested JAR URL " + path, e);
         }
     }
 }

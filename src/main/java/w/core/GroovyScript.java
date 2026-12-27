@@ -1,8 +1,5 @@
 package w.core;
 
-import w.core.asm.Tool;
-import w.util.SpringUtils;
-
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -10,11 +7,10 @@ import java.lang.reflect.Modifier;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.Map;
 
 /** One isolated compilation per transformer, one Script and Binding per invocation. */
-final class GroovyScript {
+final class GroovyScript extends CompiledScript {
     private final Constructor<?> binding;
     private final Constructor<?> script;
     private final Constructor<?> closure;
@@ -23,7 +19,6 @@ final class GroovyScript {
     private final Method invokeMethod;
     private final Class<?> gStringClass;
     private final Method cast;
-    private final Method mdcReader;
 
     static GroovyScript compile(String source, ClassLoader target) throws Exception {
         return compile(source, target, null);
@@ -43,7 +38,7 @@ final class GroovyScript {
         if (source == null || source.trim().isEmpty()) {
             throw new IllegalArgumentException("Groovy body is required");
         }
-        ClassLoader loader = new GroovyBundle.WGroovyClassLoader(GroovyBundle.groovyLibraryClassLoader(), target, true);
+        ClassLoader loader = new GroovyBundle.WGroovyClassLoader(GroovyBundle.groovyLibraryClassLoader(), target);
         Thread thread = Thread.currentThread();
         ClassLoader original = thread.getContextClassLoader();
         try {
@@ -59,8 +54,8 @@ final class GroovyScript {
     // The packaged agent keeps Groovy inside W-INF/lib, invisible to the agent loader.
     private GroovyScript(String source, ClassLoader loader, ClassLoader targetLoader, String className)
             throws Exception {
+        super(targetLoader);
         this.targetLoader = targetLoader;
-        this.mdcReader = Tool.resolveMdcReader(targetLoader);
         cast = loader.loadClass("org.codehaus.groovy.runtime.typehandling.DefaultTypeTransformation")
                 .getMethod("castToType", Object.class, Class.class);
         Class<?> compiler = loader.loadClass("groovy.lang.GroovyClassLoader");
@@ -84,6 +79,7 @@ final class GroovyScript {
         invokeMethod = base.getMethod("invokeMethod", String.class, Object.class);
     }
 
+    @Override
     boolean isTextResult(Object value) {
         return value instanceof String || gStringClass.isInstance(value);
     }
@@ -92,14 +88,9 @@ final class GroovyScript {
         return closure.newInstance(owner, method);
     }
 
-    Map<String, Object> bindings(Object target, Object[] args) {
-        Map<String, Object> values = new HashMap<>();
-        values.put("target", target);
-        values.put("args", args);
-        values.put("ctx", SpringUtils.getSpringBootApplicationContext());
-        Map<String, String> mdc = Tool.getMdcContextMap(mdcReader);
-        values.put("mdc", mdc == null ? new HashMap<String, String>() : mdc);
-        return values;
+    @Override
+    Object skipBinding() throws ReflectiveOperationException {
+        return methodClosure(WatchScript.class, "skip");
     }
 
     Object newInstance(Map<String, Object> values) throws ReflectiveOperationException {
@@ -138,6 +129,7 @@ final class GroovyScript {
         }
     }
 
+    @Override
     Object execute(Map<String, Object> values, Class<?> returnType) throws Throwable {
         Thread thread = Thread.currentThread();
         ClassLoader original = thread.getContextClassLoader();
