@@ -127,6 +127,11 @@ public class McpDispatcher {
             description += " Missing Kotlin support means the target JVM needs the matching swapper-kotlin.jar."
                     + " Use kotlin_plugin status for the exact wget command and target directory. Compiling never starts a download.";
         }
+        if ("change_body".equals(name) || "change_result".equals(name)) {
+            description += " Groovy is dynamically typed and converts return values at runtime."
+                    + " If conversion fails or a primitive receives null, the caller gets an exception."
+                    + " Test before using in production. For stricter type checking, choose ASM or Javassist.";
+        }
         tool.put("description", description);
         tool.put("inputSchema", inputSchema(name));
         return tool;

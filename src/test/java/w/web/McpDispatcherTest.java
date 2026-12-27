@@ -235,6 +235,11 @@ public class McpDispatcherTest {
                 .getJSONObject("printLvt"));
 
         for (String name : new String[]{"change_body", "change_result"}) {
+            String warning = findTool(tools, name).getString("description");
+            Assertions.assertTrue(warning.contains("converts return values at runtime"));
+            Assertions.assertTrue(warning.contains("caller gets an exception"));
+            Assertions.assertTrue(warning.contains("Test before using in production"));
+            Assertions.assertTrue(warning.contains("ASM or Javassist"));
             JSONObject props = findTool(tools, name).getJSONObject("inputSchema").getJSONObject("properties");
             Assertions.assertTrue(props.getJSONObject("mode").getString("description").contains("2 means Groovy (default)"));
             Assertions.assertTrue(props.getJSONObject("body").getString("description").contains("Groovy (default)"));
