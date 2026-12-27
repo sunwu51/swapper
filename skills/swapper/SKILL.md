@@ -15,6 +15,11 @@ on Windows. They call the attached Swapper server directly; do not add its endpo
 
 ## Start and connect
 
+For interactive use with Swapper 0.0.27+, run `java -jar swapper.jar --tui`
+after attaching, or `java -jar swapper.jar 12345 --tui` to attach and open
+the bundled client in one step. Replace 12345 with the PID. Only the terminal
+client needs Node.js 22+ on PATH. The scripts below work without Node.js.
+
 Attach `swapper.jar` to the target JVM first. Its HTTP service defaults to port
 8000. Set a non-default address with `SWAPPER_URL`:
 

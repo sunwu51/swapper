@@ -10,6 +10,7 @@ import java.net.URL;
 import java.nio.file.Paths;
 import java.security.CodeSource;
 import java.security.ProtectionDomain;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -21,6 +22,11 @@ import java.util.Scanner;
  */
 public class Attach {
     public static void main(String[] args) throws Exception {
+        if (args.length > 0 && "--tui".equals(args[0])) {
+            TuiLauncher.checkNode();
+            System.exit(TuiLauncher.run(Arrays.copyOfRange(args, 1, args.length)));
+            return;
+        }
         if (!Attach.class.getClassLoader().toString().startsWith(WClassLoader.class.getName())) {
             String jdkVersion = System.getProperty("java.version");
             if (jdkVersion.startsWith("1.")) {
@@ -46,8 +52,10 @@ public class Attach {
             }
         }
 
-        // Get the jvm process PID from args[0] or manual input
-        // And get the spring http port from manual input
+        boolean launchTui = args.length == 2 && "--tui".equals(args[1]);
+        if (launchTui) {
+            TuiLauncher.checkNode();
+        }
         String pid = null;
         Scanner scanner = new Scanner(System.in);
 
@@ -110,6 +118,10 @@ public class Attach {
         }
         System.out.println("============Attach finish");
         System.out.println("============Web server started at http://localhost:" + port);
+        if (launchTui) {
+            // Keep stdin open for the terminal client.
+            System.exit(TuiLauncher.run(new String[0]));
+        }
         scanner.close();
     }
 
