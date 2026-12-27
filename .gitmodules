@@ -1,6 +1,3 @@
-[submodule "swapper-tui"]
-	path = swapper-tui
-	url = https://github.com/sunwu51/swapper-tui.git
 [submodule "swapper-ui"]
 	path = swapper-ui
 	url = https://github.com/sunwu51/swapper-ui.git

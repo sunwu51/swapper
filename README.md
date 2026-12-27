@@ -58,23 +58,33 @@ It's `Watch` one of the functions provided by swapper tool.
 
 Get more functions and details from the [wiki](https://github.com/sunwu51/JVMByteSwapTool/wiki).
 
-## TUI CLI
-You can use the TUI client in the same way as the Web UI.
+## Terminal UI
 
-Install it from npm:
-```bash
-$ npm i -g jbs-client
-$ jbs-client
+Starting with 0.0.27, `swapper.jar` includes the Ink client. Install **Node.js 22 or later** on the machine running the terminal. The agent and Web UI do not need Node.js. No global npm install or separate TUI download is required.
+
+To attach and open the terminal in one command, replace `12345` with the target JVM PID.
+
+```sh
+java -jar swapper.jar 12345 --tui
 ```
 
-Or download the standalone binary for your platform from the [swapper-tui releases](https://github.com/sunwu51/swapper-tui/releases), then run:
-```bash
-$ jbs-client
+For an already attached JVM, run one of the following commands. The default address is `http://127.0.0.1:8000`.
+
+```sh
+java -jar swapper.jar --tui
+java -jar swapper.jar --tui http://127.0.0.1:9999
 ```
 
-The interaction flow is consistent with the Web UI.
+The launcher runs the bundled script with `node` and removes the temporary copy on exit. To use Node.js directly, extract the script from the same JAR as the agent. Repeat this step after upgrading.
 
-![img](https://i.imgur.com/5HTimiI.png)
+```sh
+jar xf swapper.jar tui/swapper.mjs
+node tui/swapper.mjs http://127.0.0.1:8000
+```
+
+Use an interactive terminal of at least 80 × 23. Click a tool or press Ctrl+P / Ctrl+N to switch. Tab moves between fields. Click the action button or press Ctrl+S, then confirm with Y. Scroll over Events or press Ctrl+G and use the arrow keys. Ctrl+C exits the client. Installed watches remain active until removed or their hit limit is reached.
+
+![Swapper terminal with a Watch script and live Spring Boot method results](assets/tui.png)
 
 ## MCP tools
 The attached JVM serves MCP over HTTP at `http://localhost:8000/mcp` (JSON-RPC 2.0, `POST`). The Web UI and TUI use the same endpoint.

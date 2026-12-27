@@ -1,0 +1,20 @@
+{
+  "name": "swapper-tui",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "esbuild client.checks.js --bundle --platform=node --format=esm --outfile=dist/client.checks.mjs && node --test editor.checks.js dist/client.checks.mjs"
+  },
+  "dependencies": {
+    "ink": "8.0.0",
+    "react": "19.3.1",
+    "string-width": "8.3.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.27.0"
+  }
+}

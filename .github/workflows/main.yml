@@ -25,6 +25,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: swapper-tui/package-lock.json
       - name: Set up JDK 17 for the Kotlin compiler plugin
         uses: actions/setup-java@v4
         with:
@@ -44,6 +49,8 @@ jobs:
           mvn package "-Dkotlin.bundle.sha256=$(sha256sum "$BUNDLE" | cut -d' ' -f1)" \
             "-Dkotlin.bundle.bytes=$(wc -c < "$BUNDLE")"
           cp "target/swapper-${VERSION}.jar" swapper.jar
+          npm --prefix swapper-tui test
+          java -jar swapper.jar --tui --help | grep -F 'Swapper TUI'
           cp "$BUNDLE" swapper-kotlin.jar
           unzip -p swapper.jar w/core/compiler/kotlin-release.properties | grep -Fx "sha256=$(sha256sum "$BUNDLE" | cut -d' ' -f1)"
         shell: bash

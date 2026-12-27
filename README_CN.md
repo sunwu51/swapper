@@ -49,21 +49,33 @@ $ java -jar -Dw_http_port=9999 -Dw_ws_port=19999 swapper.jar
 
 这是众多功能之一的`watch`，想要查看更多信息可以查看[wiki](https://github.com/sunwu51/JVMByteSwapTool/wiki).
 
-## TUI CLI
-你也可以使用 TUI 客户端，交互逻辑与 Web UI 一致。
+## 终端界面（TUI）
 
-可以直接通过 npm 安装：
-```bash
-$ npm i -g jbs-client
-$ jbs-client
+从 0.0.27 开始，`swapper.jar` 内置 Ink 客户端。请在**运行终端的机器**上安装 **Node.js 22 或更高版本**，无需全局安装 npm 包或单独下载 TUI。仅使用 Agent 或 Web UI 时无需 Node.js。
+
+要在 attach 后直接打开终端界面，请将 `12345` 换成目标 JVM 的 PID。
+
+```sh
+java -jar swapper.jar 12345 --tui
 ```
 
-或者从 [swapper-tui releases](https://github.com/sunwu51/swapper-tui/releases) 下载对应平台的 TUI 二进制可执行文件，然后运行：
-```bash
-$ jbs-client
+如果已经 attach，直接连接现有服务即可。以下命令二选一，默认地址为 `http://127.0.0.1:8000`。
+
+```sh
+java -jar swapper.jar --tui
+java -jar swapper.jar --tui http://127.0.0.1:9999
 ```
 
-![img](https://i.imgur.com/5HTimiI.png)
+启动器会调用 `node` 运行内置脚本，退出时清理临时文件。也可以从与 Agent 配套的 JAR 中提取脚本，用 Node.js 直接启动。升级 Swapper 后请重新提取。
+
+```sh
+jar xf swapper.jar tui/swapper.mjs
+node tui/swapper.mjs http://127.0.0.1:8000
+```
+
+请使用至少 80 列、23 行的交互式终端。点击工具名或按 Ctrl+P / Ctrl+N 切换工具，Tab 切换输入项。点击执行按钮或按 Ctrl+S 后，按 Y 确认。可以在日志区使用滚轮，也可以按 Ctrl+G 后用方向键滚动。Ctrl+C 退出客户端，已安装的 Watch 会继续生效，直到被移除或达到命中上限。
+
+![Swapper 终端中的 Watch 脚本和 Spring Boot 方法调用日志](assets/tui.png)
 
 ## MCP 工具
 attach 之后，目标 JVM 会在 `http://localhost:8000/mcp` 提供 MCP 服务（JSON-RPC 2.0，`POST`）。Web UI 和 TUI 用的也是这个地址。

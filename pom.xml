@@ -4,7 +4,7 @@
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>w</groupId>
 	<artifactId>swapper</artifactId>
-	<version>0.0.26</version>
+	<version>0.0.27</version>
 	<name>swapper</name>
 	<description>swapper</description>
 	<properties>
@@ -134,6 +134,13 @@
 				<directory>swapper-ui/dist</directory>
 				<targetPath>nanohttpd</targetPath>
 			</resource>
+			<resource>
+				<directory>swapper-tui/dist</directory>
+				<targetPath>tui</targetPath>
+				<includes>
+					<include>swapper.mjs</include>
+				</includes>
+			</resource>
 		</resources>
 		<plugins>
 			<plugin>
@@ -181,6 +188,35 @@
 						</goals>
 						<configuration>
 							<workingDirectory>${project.basedir}/swapper-ui</workingDirectory>
+							<executable>npm</executable>
+							<arguments>
+								<argument>run</argument>
+								<argument>build</argument>
+							</arguments>
+						</configuration>
+					</execution>
+					<execution>
+						<id>tui-npm-ci</id>
+						<phase>generate-resources</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<workingDirectory>${project.basedir}/swapper-tui</workingDirectory>
+							<executable>npm</executable>
+							<arguments>
+								<argument>ci</argument>
+							</arguments>
+						</configuration>
+					</execution>
+					<execution>
+						<id>tui-npm-build</id>
+						<phase>generate-resources</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<workingDirectory>${project.basedir}/swapper-tui</workingDirectory>
 							<executable>npm</executable>
 							<arguments>
 								<argument>run</argument>
