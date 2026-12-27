@@ -3,6 +3,7 @@ package w.core;
 import lombok.Data;
 import w.Global;
 import w.core.asm.Tool;
+import w.util.ClassLoaderUtils;
 import w.util.JarInJarClassLoader;
 import w.util.SpringUtils;
 
@@ -130,15 +131,6 @@ public class GroovyBundle {
 
     public static void clearEngines() {
         synchronized (ENGINES) {
-            for (EngineContext context : ENGINES.values()) {
-                synchronized (context) {
-                    try {
-                        context.classLoader.close();
-                    } catch (IOException e) {
-                        Global.error("close Groovy ClassLoader error", e);
-                    }
-                }
-            }
             ENGINES.clear();
         }
     }
@@ -190,41 +182,22 @@ public class GroovyBundle {
         }
     }
 
-    public static class WGroovyClassLoader extends URLClassLoader {
-        private final ClassLoader delegate;
-        private final ClassLoader agentClassLoader;
-        private final boolean preferTarget;
+    public static class WGroovyClassLoader extends ClassLoader implements ClassLoaderUtils.Temporary {
+        private final ClassLoader target;
 
-        public WGroovyClassLoader(ClassLoader parent, ClassLoader delegate) throws Exception {
-            this(parent, delegate, false);
+        public WGroovyClassLoader(ClassLoader parent, ClassLoader target) {
+            super(parent);
+            this.target = target;
         }
 
-        WGroovyClassLoader(ClassLoader parent, ClassLoader delegate, boolean preferTarget) throws Exception {
-            super(preferTarget ? new URL[0] : new URL[]{currentUrl()}, parent);
-            this.preferTarget = preferTarget;
-            this.delegate = delegate;
-            this.agentClassLoader = GroovyBundle.class.getClassLoader();
-        }
-
+        // ClassLoader.loadClass has already tried the isolated Groovy library loader.
         @Override
-        public Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            if (isAgentApiClass(name)) {
-                if (preferTarget && delegate != null) {
-                    try {
-                        return delegate.loadClass(name);
-                    } catch (ClassNotFoundException ignored) {
-                        // An isolated application may not see agent APIs.
-                    }
-                }
-                return agentClassLoader.loadClass(name);
-            }
+        protected Class<?> findClass(String name) throws ClassNotFoundException {
             try {
-                return getParent().loadClass(name);
+                return Class.forName(name, false, target);
             } catch (ClassNotFoundException e) {
-                if (delegate == null) {
-                    return Class.forName(name, false, null);
-                }
-                return delegate.loadClass(name);
+                if (!isAgentApiClass(name)) throw e;
+                return GroovyBundle.class.getClassLoader().loadClass(name);
             }
         }
 

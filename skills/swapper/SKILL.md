@@ -40,20 +40,22 @@ The `.cmd` wrapper delegates JSON handling to the PowerShell included with suppo
 | Option | JSON parameters | Purpose |
 | --- | --- | --- |
 | `--tools` | `{}` | Show server-provided tool schemas. |
-| `--watch` | `{"signature":"pkg.Class#method","logId":"id","printFormat":2}` | Log method arguments, return value, exception, and duration on invocation. Optional: `classLoaderHash`, `maxHit`, `minCost`, `depthForJson`, `groovy`, `scriptOnly`. |
-| `--outer-watch` | `{"signature":"pkg.Outer#method","innerSignature":"pkg.Inner#method","logId":"id"}` | Observe an inner call made from an outer method. Use `"*#method"` for an unknown/lambda inner owner. The synchronous result's `data.inspectedCalls` identifies matched source lines and outer/inner signatures; each entry also has an `outerDisplay` that maps synthetic `lambda$` methods back to their source method (e.g. `pkg.Outer#method[lambda$5]`). The call fails with "nothing was instrumented" when no call site matches. Optional: `classLoaderHash`, `maxHit`, `includeNested`, `printLvt`, `printFormat`, `groovy`, `scriptOnly`. `includeNested` defaults to true and recursively scans nested lambdas and lambdas inside anonymous inner classes. |
+| `--watch` | `{"signature":"pkg.Class#method","logId":"id","printFormat":2}` | Log method arguments, return value, exception, and duration on invocation. Optional: `classLoaderHash`, `maxHit`, `minCost`, `depthForJson`, `engine`, `script`, `groovy`, `scriptOnly`. |
+| `--outer-watch` | `{"signature":"pkg.Outer#method","innerSignature":"pkg.Inner#method","logId":"id"}` | Observe an inner call made from an outer method. Use `"*#method"` for an unknown/lambda inner owner. The synchronous result's `data.inspectedCalls` identifies matched source lines and outer/inner signatures; each entry also has an `outerDisplay` that maps synthetic `lambda$` methods back to their source method (e.g. `pkg.Outer#method[lambda$5]`). The call fails with "nothing was instrumented" when no call site matches. Optional: `classLoaderHash`, `maxHit`, `includeNested`, `printLvt`, `printFormat`, `engine`, `script`, `groovy`, `scriptOnly`. `includeNested` defaults to true and recursively scans nested lambdas and lambdas inside anonymous inner classes. |
 | `--trace` | `{"signature":"pkg.Class#method","logId":"id"}` | Log the synchronous method-call path. A sub-call that threw shows `, exception:N` on its line. Optional: `classLoaderHash`, `maxHit`, `minCost`, `ignoreZero`, `includeNested`. |
-| `--line-watch` | `{"signature":"pkg.Service#save","line":42,"maxHit":3,"logId":"line-42"}` | Capture live locals before an original source line. Optional: `groovy` (its result replaces the locals), `descriptor` (only when overloads share the line), `classLoaderHash`, `maxHit`, `printFormat`, `depthForJson`. |
+| `--line-watch` | `{"signature":"pkg.Service#save","line":42,"maxHit":3,"logId":"line-42"}` | Capture live locals before an original source line. Optional: `engine`, `script` or legacy `groovy` (script output replaces the locals), `descriptor` (only when overloads share the line), `classLoaderHash`, `maxHit`, `printFormat`, `depthForJson`. |
 | `--monitor` | `{"signature":"pkg.Class#method","duration":60,"logId":"id"}` | Count calls, exceptions and latency for `duration` seconds from now (1 to 3600, default 60), then log one summary and uninstall. Nothing is logged per call. Optional: `classLoaderHash`. |
 | `--logs` | `{"logId":"id","timeoutMs":5000,"maxLines":100}` | Read logs for one diagnostic correlation ID. Optional: `since`; `timeoutMs` is at most 30000. |
 | `--decompile` | `{"className":"pkg.Class","logId":"id"}` | Decompile a loaded class. The synchronous result includes source, line mapping, and `INVOKE*` call sites whose `outerSignature`/`innerSignature` can be passed to outer-watch; output is also available through `--logs`. Each invocation keeps its actual `originalLine` (-1 when absent). `decompiledLine` is best effort. Inspect calls keeps unlocated methods selectable. Overloads are displayed separately, but outer-watch matches by name. Optional: `classLoaderHash`. |
 | `--find-subclasses` | `{"className":"pkg.Interface"}` | Find loaded implementations/subclasses, including classloader identity. |
 | `--list-classloaders` | `{"className":"pkg.Class"}` | List loaded copies of one class and their ClassLoader identity hashes. Omit `className` to list all current ClassLoaders. |
 | `--list` | `{}` | List active transformers and their UUIDs. |
-| `--eval` | `{"body":"ctx.getBean(\"myBean\")","logId":"id"}` | Evaluate Groovy in the target JVM. Optional: `classLoaderHash`. For Spring, `ctx` is the detected ApplicationContext. Prefix body with `!` only for an intentionally requested host shell command. |
-| `--exec` | `{"body":"...Java source for w.Exec...","logId":"id"}` | Compile, install, and invoke `w.Exec` diagnostic code. Optional: `classLoaderHash`. Emit output with `Global.info(...)`. |
-| `--change-body` | `{"className":"pkg.Class","method":"method","paramTypes":["java.lang.String"],"body":"return \\"patched\\""}` | Replace one method body with a Groovy script (default), or Java with `mode` 0 or 1. Optional: `classLoaderHash`, `mode`, `logId`. |
-| `--change-result` | `{"className":"pkg.Outer","method":"method","paramTypes":[],"innerClassName":"pkg.Inner","innerMethod":"call","body":"return \\"patched\\""}` | Replace/intercept a call result in an outer method with a Groovy script (default), or Java with `mode` 0 or 1. `classLoaderHash` selects the outer class. The synchronous result's `data.enhancedCalls` lists every replaced call site (line + outer/inner signatures); the call fails with "nothing was enhanced" when no call site matches. Optional: `classLoaderHash`, `mode`, `logId`, `includeNested`. `includeNested` defaults to true and recursively scans nested lambdas and lambdas inside anonymous inner classes so a buried inner call can be intercepted. |
+| `--kotlin-plugin` | `{"action":"status"}` | Check target-side Kotlin support, download progress and manual installation instructions. Only use `install` on explicit user request with `SWAPPER_CONFIRM=YES`. |
+| `--eval` | `{"body":"ctx.getBean(\"myBean\")","logId":"id"}` | Evaluate Groovy interactively in the target JVM. Optional: `engine`, `classLoaderHash`. For Spring, `ctx` is the detected ApplicationContext. For Groovy, prefix body with `!` only for an intentionally requested host shell command. |
+| `--exec` | `{"body":"...Java source for w.Exec...","logId":"id"}` | Run Java `w.Exec` or a complete Kotlin file. Optional fields include `engine` (`janino` or `kotlin`) and `classLoaderHash`. Emit output with `Global.info(...)`. |
+| `--change-return-types` | `{"className":"pkg.Class","method":"method","paramTypes":[]}` | Preview return types from class resources. Add innerClassName and innerMethod for ChangeResult. Groovy conversion failures propagate at invocation time. |
+| `--change-body` | `{"className":"pkg.Class","method":"method","paramTypes":["java.lang.String"],"body":"return \\"patched\\""}` | Replace one method body with a Groovy script (default), or Java with `engine` set to `javassist` or `asm`. Optional: `classLoaderHash`, `engine`, `logId`. |
+| `--change-result` | `{"className":"pkg.Outer","method":"method","paramTypes":[],"innerClassName":"pkg.Inner","innerMethod":"call","body":"return \\"patched\\""}` | Replace/intercept a call result in an outer method with a Groovy script (default), or Java with `engine` set to `javassist` or `asm`. `classLoaderHash` selects the outer class. The synchronous result's `data.enhancedCalls` lists every replaced call site (line + outer/inner signatures); the call fails with "nothing was enhanced" when no call site matches. Optional: `classLoaderHash`, `engine`, `logId`, `includeNested`. `includeNested` defaults to true and recursively scans nested lambdas and lambdas inside anonymous inner classes so a buried inner call can be intercepted. |
 | `--replace-class` | `{"className":"pkg.Class","content":"<base64 class bytes>"}` | Replace a loaded class with base64-encoded `.class` bytes. Optional: `classLoaderHash`, `logId`. |
 | `--delete` | `{"uuid":"uuid","logId":"id"}` | Remove one transformer; obtain UUID from `--list`. |
 | `--reset` | `{"logId":"cleanup-id"}` | Remove all Swapper transformers and retransform affected classes. |
@@ -105,13 +107,41 @@ target for `--watch`, `--outer-watch`, `--trace`, `--line-watch`, `--monitor`, `
 `--change-result`, `--replace-class`, `--decompile`, `--exec`, and `--eval`.
 
 For `--exec`, the selected ClassLoader is used to resolve application classes
-while compiling and running `w.Exec`. For `--eval`, each selected ClassLoader
+while compiling and running Java or Kotlin. For `--eval`, each selected ClassLoader
 has an isolated Groovy engine and interactive binding: variables persist across
 calls using the same loader but are not shared across loaders. When
 `classLoaderHash` is omitted, both commands use the current
 `Global.getClassLoader()`. Agent APIs including `w.Global`, `w.util.*`,
 `w.core.*`, and `w.web.message.*` remain visible to both commands even when the
 selected application ClassLoader cannot load the agent jar directly.
+
+## Use Kotlin with Exec and Watch
+
+Use `"engine":"kotlin"` with `body` for Exec or `script` for Watch, OuterWatch and LineWatch. Exec defaults to Janino. Watch defaults to Groovy. For Watch use either `script` or the legacy Groovy field `groovy`. If Kotlin support is missing, explain that the matching release jar is needed on the target host. Call `kotlin_plugin` with `{"action":"status"}` and show its exact `command` (wget) and `archive` path. Run commands as the target JVM user. Offline users copy the matching `swapper-kotlin.jar` to that path. The next use verifies and extracts it locally. The Web UI offers **Download Kotlin support**. Do not start network downloads without an explicit request. After an authorized `install`, poll status until ready or failed, reporting any error. Unpaired source builds use `./mvnw -f plugins/kotlin/pom.xml package`. A leading `!` means Kotlin negation, so switching to Groovy can change behavior.
+
+Each Kotlin Exec and Watch installation compiles once in a separate process. Exec takes a complete file with a public top-level `fun exec()` without parameters or injected bindings. Each run is independent. Non-null, non-Unit results are returned as text. For Watch write Kotlin function bodies with optional leading imports, returning the last expression or using `return`. When the target loader can load Spring ApplicationContext, use `ctx?.getBean("myBean")`. Otherwise `ctx` is `Any?`. Other bindings include `mdc: Map<String, String>` and `classLoader: ClassLoader?`. Published Groovy libraries are specific to Groovy. Use safe casts for application types. The compiler reads Spring Boot nested directories and STORED libraries directly and reuses the visible host Kotlin stdlib. Reinstall older plugins if `plugins/swapper-classpath.jar` is missing. For loaders that hide their paths, supplement them with `-Dswapper.kotlin.classpath=...`.
+
+Watch bindings and hit limits follow the descriptions below. Access map entries by key, e.g. `locals["orderId"]`. Each hit runs synchronously on the application thread. Return `skip()` to suppress output.
+
+```json
+{"engine":"kotlin","body":"fun exec() = listOf(1, 2, 3).sum()"}
+```
+
+```json
+{"signature":"pkg.Service#run","engine":"kotlin","script":"if (cost < 100L) skip() else result","scriptOnly":true,"logId":"slow","maxHit":3}
+```
+
+### Kotlin source libraries
+
+In **Library → Kotlin**, save a complete Kotlin file locally, then select it in Kotlin Exec, Watch, OuterWatch or LineWatch. The browser stores sources for the current origin. Only selected files are sent. Select all dependencies too. A file name identifies diagnostics, while Kotlin declarations define the names you call. Pass bindings such as `ctx` or `args` explicitly. An `object` can be shared by concurrent hits on one watch, so keep request data local.
+
+For MCP, pass `libraries` as a map of names to source strings. In the TUI paste that map into the Kotlin libraries JSON field. Names use up to 100 ASCII letters, digits or underscores and cannot start with a digit. The following Exec request returns 43.
+
+```json
+{"engine":"kotlin","libraries":{"tenant":"object tenant { fun <T> run(id: Long, block: (Long) -> T): T = block(id) }"},"body":"fun exec() = tenant.run(42L) { it + 1 }"}
+```
+
+For Watch use `script` instead of `body`, for example `tenant.run(42L) { result }`. Each installation compiles a snapshot with the script in a single compiler process. Changes or deletions affect future requests only. Reinstall a watch to update it. Only use trusted code.
 
 ## Use Groovy with watch
 
@@ -147,7 +177,7 @@ by default. With `scriptOnly: true` only the script output or script error is
 logged, without the normal `groovy:` result prefix. Errors keep `groovy error:`.
 Both modes print String and GString verbatim, even with JSON selected. Other
 values follow `printFormat` and `depthForJson`. Returning null logs null.
-Returning `skip()` suppresses the hit log but still consumes one hit. Watch
+Returning `skip()` suppresses the hit log without consuming the default or explicit maxHit quota. Watch
 callbacks triggered by a running script on the same thread are suppressed.
 
 ## Manage Groovy function libraries
@@ -192,9 +222,11 @@ hit to verify its context. In the Web UI choose an example, then Publish; call t
 
 ## Use Groovy for replacements
 
-`--change-body` and `--change-result` default to `mode: 2`, a plain Groovy
+Legacy change requests accept numeric `mode` (0 Javassist, 1 ASM, 2 Groovy). If both fields are sent they must agree. `--exec` defaults to `janino` and ignores legacy `mode`.
+
+`--change-body` and `--change-result` default to `engine: "groovy"`, a plain Groovy
 script in `body` without enclosing Java braces. For a Java body always pass
-`mode` explicitly (0 Javassist, 1 ASM): Java syntax such as `$1` or
+`engine` explicitly (`javassist` or `asm`). Java syntax such as `$1` or
 `$proceed()` installs as Groovy but fails when the method is called. Use these operations only for intentional
 changes to live behavior. The script is compiled at installation and runs on
 the calling thread with a fresh binding. Uncaught errors propagate to the
@@ -209,7 +241,7 @@ static methods), `args`, `ctx` and `mdc`. Use the declared parameter types to
 select the overload. The original body does not run.
 
 ```json
-{"className":"demo.Pricing","method":"price","paramTypes":["int"],"mode":2,"body":"return args[0] * 10"}
+{"className":"demo.Pricing","method":"price","paramTypes":["int"],"engine":"groovy","body":"return args[0] * 10"}
 ```
 
 Change-result binds the inner receiver as `target` (null for static calls),
@@ -222,7 +254,7 @@ Use a local variable for the result. The outer method continues normally.
 Requires Java 7+ outer class files. Constructor calls cannot be replaced.
 
 ```json
-{"className":"demo.Cart","method":"total","paramTypes":[],"innerClassName":"demo.Pricing","innerMethod":"price","mode":2,"body":"if (args[0] == 0) return 0; def price = proceed(); return price + 1"}
+{"className":"demo.Cart","method":"total","paramTypes":[],"innerClassName":"demo.Pricing","innerMethod":"price","engine":"groovy","body":"if (args[0] == 0) return 0; def price = proceed(); return price + 1"}
 ```
 
 Return a value compatible with the declared type. Void calls discard script

@@ -1,25 +1,58 @@
 package w.core;
 
+import w.web.message.LineWatchMessage;
+import w.web.message.OuterWatchMessage;
+import w.web.message.WatchMessage;
+import w.web.message.WatchScriptMessage;
+
 import java.util.Map;
 
 public final class WatchScript {
     private static final Object SKIP = new Object();
-    private final GroovyScript compiled;
+    private final CompiledScript compiled;
+    private final Engine language;
     private final boolean scriptOnly;
 
-    private WatchScript(GroovyScript compiled, boolean scriptOnly) {
+    private WatchScript(CompiledScript compiled, Engine language, boolean scriptOnly) {
+        this.language = language;
         this.compiled = compiled;
         this.scriptOnly = scriptOnly;
     }
 
     public static WatchScript compile(String source, boolean scriptOnly, ClassLoader target) throws Exception {
+        WatchMessage message = new WatchMessage();
+        message.setGroovy(source);
+        return fromRequest(message, scriptOnly, target);
+    }
+
+    public static WatchScript fromRequest(WatchScriptMessage message, boolean scriptOnly, ClassLoader target)
+            throws Exception {
+        Engine language = Engine.script(message.getEngine());
+        String source = message.scriptSource();
+        if (message.getLibraries() != null && !message.getLibraries().isEmpty()
+                && (language != Engine.KOTLIN || source == null || source.trim().isEmpty())) {
+            throw new IllegalArgumentException("libraries require a Kotlin script");
+        }
         if (source == null || source.trim().isEmpty()) {
             if (scriptOnly) {
-                throw new IllegalArgumentException("scriptOnly requires groovy");
+                throw new IllegalArgumentException("scriptOnly requires a script");
             }
             return null;
         }
-        return new WatchScript(GroovyScript.compile(source, target), scriptOnly);
+        boolean locals = message instanceof OuterWatchMessage && ((OuterWatchMessage) message).isPrintLvt();
+        CompiledScript compiled = language == Engine.KOTLIN
+                ? KotlinScript.compile(source, target, message.getType(), locals, message.getLibraries())
+                : GroovyScript.compile(source, target);
+        return new WatchScript(compiled, language, scriptOnly || message instanceof LineWatchMessage);
+    }
+
+    private Object run(Map<String, Object> values) throws Throwable {
+        values.put("skip", compiled.skipBinding());
+        return compiled.execute(values, Object.class);
+    }
+
+    public String engine() {
+        return language.label();
     }
 
     public static Object skip() {
@@ -59,10 +92,5 @@ public final class WatchScript {
         values.put("line", line);
         values.put("locals", locals);
         return run(values);
-    }
-
-    private Object run(Map<String, Object> values) throws Throwable {
-        values.put("skip", compiled.methodClosure(WatchScript.class, "skip"));
-        return compiled.execute(values, Object.class);
     }
 }

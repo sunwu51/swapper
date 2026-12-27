@@ -4,11 +4,13 @@
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>w</groupId>
 	<artifactId>swapper</artifactId>
-	<version>0.0.25</version>
+	<version>0.0.26</version>
 	<name>swapper</name>
 	<description>swapper</description>
 	<properties>
 		<java.version>1.8</java.version>
+		<kotlin.bundle.sha256></kotlin.bundle.sha256>
+		<kotlin.bundle.bytes>0</kotlin.bundle.bytes>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 	</properties>
@@ -118,6 +120,10 @@
 	</profiles>
 	<build>
 		<resources>
+			<resource>
+				<directory>src/main/release</directory>
+				<filtering>true</filtering>
+			</resource>
 			<resource>
 				<directory>src/main/resources</directory>
 				<excludes>

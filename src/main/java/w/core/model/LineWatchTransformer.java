@@ -61,14 +61,12 @@ public final class LineWatchTransformer extends BaseClassTransformer {
     }
 
     public LineWatchConfig config() throws Exception {
-        String groovy = request.getGroovy();
-        boolean scripted = groovy != null && !groovy.trim().isEmpty();
-        return new LineWatchConfig(uuid, request, WatchScript.compile(groovy, scripted, getTargetClassLoader()));
+        return new LineWatchConfig(uuid, request, WatchScript.fromRequest(request, false, getTargetClassLoader()));
     }
 
     @Override
     public String groovySource() {
-        return request.getGroovy();
+        return request.groovySource();
     }
 
     @Override

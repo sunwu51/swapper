@@ -16,7 +16,7 @@ import org.objectweb.asm.tree.MethodNode;
 import w.Global;
 import w.core.asm.GroovyChangeCode;
 import w.core.compiler.WCompiler;
-import w.core.constant.Codes;
+import w.core.Engine;
 import w.web.message.ChangeBodyMessage;
 
 import java.io.ByteArrayInputStream;
@@ -39,7 +39,7 @@ public class ChangeBodyTransformer extends ChangeTransformer {
     List<String> paramTypes;
 
     public ChangeBodyTransformer(ChangeBodyMessage message) {
-        super(message.getMode(), message.getBody());
+        super(message.resolveEngine(), message.getBody());
         this.className = message.getClassName();
         this.method = message.getMethod();
         this.message = message;
@@ -50,10 +50,10 @@ public class ChangeBodyTransformer extends ChangeTransformer {
     @Override
     public byte[] transform(byte[] origin) throws Exception {
         byte[] result = null;
-        if (mode == Codes.CHANGE_BODY_MODE_USE_JAVASSIST) {
+        if (engine == Engine.JAVASSIST) {
             // use javassist, message.body is the method body, a code block starts with { ends with }
             result = changeBodyByJavassist(origin);
-        } else if (mode == Codes.CHANGE_BODY_MODE_USE_ASM || usesGroovy()) {
+        } else if (engine == Engine.ASM || usesGroovy()) {
             // use asm, message.body is the whole method including signature, like `public void hi {}`
             result = changeBodyByASM(origin);
         }

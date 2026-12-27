@@ -96,6 +96,20 @@ L16 #2  IF_ICMPLE  89, 100    跳转
 
 后续按需增加周期刷新、OuterWatch 调用位置统计和有分组数量上限的 Groovy 分组。
 
+## 5. 统一 Groovy 和 Kotlin 的 Swapper API 类加载策略（低优先级，暂缓）
+
+Groovy Eval、Watch 和替换脚本先委派给 Groovy 库加载器，再查目标加载器，最后由 Agent 兜底加载指定 API。Kotlin Exec / Watch 也先查目标加载器再由 Agent 兜底。Kotlin 的兜底范围覆盖整个 `w.*`，比 Groovy 更宽。普通项目没有同名类或重复加载的 Swapper 时，通常不受影响。
+
+- [ ] 用子优先加载器复现宿主存在同名类或重复加载 Swapper 的情况，验证脚本访问的 `w.Global` 与当前 Agent 共享静态状态。
+- [ ] 评估两种引擎共用的 API 委派规则，确保宿主自有的 `w.*` 业务类仍可正常加载。
+
+## 6. 评估为 Java Exec 增加可选的 javac 引擎（低优先级，暂缓）
+
+Exec 使用频率较低，保留 Janino 作为默认编译器，避免给宿主新增完整 JDK 依赖。
+
+- [ ] 有现代 Java 语法需求时，评估通过 JavaCompiler API 在宿主 JVM 内编译，并从选中的 ClassLoader 解析依赖。
+- [ ] 验证仅有 JRE 或缺少系统编译器的环境仍能使用 Janino 执行 Exec。仅在显式选择 javac 且不可用时提示用户切换到 Janino。
+
 ## 每项交付前
 
 - [ ] 检查 Web UI、TUI、MCP 工具参数及描述、[Swapper Skill](../skills/swapper/SKILL.md) 是否需要同步更新。

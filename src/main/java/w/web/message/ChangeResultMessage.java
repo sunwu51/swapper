@@ -1,7 +1,7 @@
 package w.web.message;
 
 import lombok.Data;
-import w.core.constant.Codes;
+import w.core.Engine;
 
 import java.util.List;
 
@@ -19,7 +19,13 @@ public class ChangeResultMessage extends ClassTargetMessage implements RequestMe
     String innerClassName;
     String innerMethod;
     String body;
-    int mode = Codes.CHANGE_MODE_GROOVY;
+    String engine;
+    Integer mode;
+
+    public Engine resolveEngine() {
+        return Engine.replacement(engine, mode);
+    }
+
     boolean includeNested = true;
     {
         type = MessageType.CHANGE_RESULT;

@@ -10,6 +10,7 @@ import ognl.OgnlException;
 import w.core.ExecBundle;
 import w.core.GroovyBundle;
 import w.core.JsonBridgeBundle;
+import w.util.ClassLoaderUtils;
 import w.core.model.BaseClassTransformer;
 import w.util.NativeUtils;
 import w.util.RequestUtils;
@@ -768,7 +769,7 @@ public class Global {
         // int count = 0;
         // long start = System.currentTimeMillis();
         for (Class<?> cls : instrumentation.getAllLoadedClasses()) {
-            if (cls.getClassLoader() != null) {
+            if (cls.getClassLoader() != null && !ClassLoaderUtils.isTemporaryClassLoader(cls.getClassLoader())) {
                 String name = cls.getName();
                 allLoadedClasses.computeIfAbsent(name, k -> new HashSet<>())
                         .add(cls);

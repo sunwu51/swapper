@@ -31,7 +31,7 @@ import w.core.asm.GroovyChangeCode;
 import w.core.asm.PendingStack;
 import w.core.compiler.WCompiler;
 import w.util.IOUtils;
-import w.core.constant.Codes;
+import w.core.Engine;
 import w.web.message.ChangeResultMessage;
 
 import java.io.BufferedReader;
@@ -97,7 +97,7 @@ public class ChangeResultTransformer extends ChangeTransformer {
     private final List<ChangeResultResult.EnhancedCall> enhancedCalls = new ArrayList<>();
 
     public ChangeResultTransformer(ChangeResultMessage message) {
-        super(message.getMode(), message.getBody());
+        super(message.resolveEngine(), message.getBody());
         this.className = message.getClassName();
         this.method = message.getMethod();
         this.paramTypes = message.getParamTypes();
@@ -138,10 +138,10 @@ public class ChangeResultTransformer extends ChangeTransformer {
 
     private byte[] transform(byte[] origin, String currentClassName) throws Exception {
         byte[] result = null;
-        if (mode == Codes.CHANGE_RESULT_MODE_USE_JAVASSIST) {
+        if (engine == Engine.JAVASSIST) {
             // use javassist $_=xxx to change result
             result = changeResultByJavassist(origin, currentClassName);
-        } else if (mode == Codes.CHANGE_RESULT_MODE_USE_ASM || usesGroovy()) {
+        } else if (engine == Engine.ASM || usesGroovy()) {
             // use asm
             result = changeResultByASM(origin, currentClassName);
         }
@@ -170,6 +170,35 @@ public class ChangeResultTransformer extends ChangeTransformer {
             }
         }
         return nestedClasses;
+    }
+
+    /** Inspect class resources without registering a transformer or running a script. */
+    public Set<String> previewReturnTypes(Class<?> root) {
+        boolean inner = innerMethod != null;
+        if (inner && includeNested) {
+            collectNestedTargets(root);
+        }
+        Set<String> types = new LinkedHashSet<>();
+        for (String owner : targetMethods.keySet()) {
+            byte[] bytes = readClassBytes(root.getClassLoader(), owner);
+            if (bytes == null) {
+                throw new IllegalArgumentException("Class resource unavailable for " + owner);
+            }
+            ClassNode node = new ClassNode();
+            new ClassReader(bytes).accept(node, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+            for (MethodNode target : targetMethodNodes(node, owner)) {
+                if (!inner) {
+                    types.add(Type.getReturnType(target.desc).getClassName());
+                    continue;
+                }
+                for (AbstractInsnNode instruction : target.instructions) {
+                    if (instruction instanceof MethodInsnNode && matchesInnerCall((MethodInsnNode) instruction)) {
+                        types.add(Type.getReturnType(((MethodInsnNode) instruction).desc).getClassName());
+                    }
+                }
+            }
+        }
+        return types;
     }
 
     private void collectNestedTargets(Class<?> rootClass) {

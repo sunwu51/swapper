@@ -62,7 +62,7 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
     public Object reserveLine(String id) {
         LineWatchConfig config = lineConfigs.get(id);
         return config != null && capturingLine.get() == null && !Boolean.TRUE.equals(runningScript.get())
-                && config.reserve() ? config : null;
+                && config.tryEnter() ? config : null;
     }
 
     @Override
@@ -79,7 +79,7 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
             Map<String, Object> locals = collectLocals(names, values);
             String output = renderScript(script, config.getFormat(), config.getDepth(),
                     () -> script.executeAtLine(locals.get("this"), config.getLine(), locals));
-            if (output != null) {
+            if (output != null && config.reserve()) {
                 Global.info(output);
             }
         } finally {
@@ -133,13 +133,13 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
             if (cost < config.getMinCost()) {
                 return;
             }
-            Global.checkCountAndUnload(config.getId());
             WatchScript script = config.getScript();
             String extra = renderScript(script, config.getPrintFormat(), config.getDepthForJson(),
                     () -> script.execute(target, args, result, throwable, cost, null, token.locals));
             if (extra == null) {
                 return;
             }
+            Global.checkCountAndUnload(config.getId());
             if (script != null && script.isScriptOnly()) {
                 Global.info(extra);
                 return;
@@ -202,13 +202,13 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         OuterWatchConfig config = (OuterWatchConfig) token.config;
         try {
             long cost = System.currentTimeMillis() - start;
-            Global.checkCountAndUnload(config.getId());
             WatchScript script = config.getScript();
             String extra = renderScript(script, config.getPrintFormat(), config.getDepthForJson(),
                     () -> script.execute(target, args, result, throwable, cost, line, token.locals));
             if (extra == null) {
                 return;
             }
+            Global.checkCountAndUnload(config.getId());
             if (script != null && script.isScriptOnly()) {
                 Global.info(extra);
                 return;
@@ -311,7 +311,7 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
         }
     }
 
-    // null suppresses the whole hit; a Groovy null result is formatted as the text "null".
+    // null suppresses the whole hit; a script null result is formatted as the text "null".
     private String renderScript(WatchScript script, int format, int depth, ScriptCall call) {
         if (script == null) {
             return "";
@@ -323,9 +323,9 @@ public final class AgentDiagnosticListener implements DiagnosticListener {
                 return null;
             }
             String output = script.isTextResult(value) ? value.toString() : format(value, format, depth);
-            return script.isScriptOnly() ? output : ", groovy:" + output;
+            return script.isScriptOnly() ? output : ", " + script.engine() + ":" + output;
         } catch (Throwable failure) {
-            return (script.isScriptOnly() ? "" : ", ") + "groovy error: " + failure;
+            return (script.isScriptOnly() ? "" : ", ") + script.engine() + " error: " + failure;
         } finally {
             runningScript.remove();
         }

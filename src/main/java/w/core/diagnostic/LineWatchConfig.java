@@ -59,7 +59,12 @@ public final class LineWatchConfig {
         return script;
     }
 
-    // Reserve before allocating the snapshot. Already running frames can outlive retransformation.
+    // Plain snapshots always count. Scripts must decide whether to skip before claiming a hit.
+    boolean tryEnter() {
+        return script == null ? reserve() : remaining.get() > 0;
+    }
+
+    // Concurrent scripts can finish after the final slot has been claimed.
     boolean reserve() {
         int count;
         do {

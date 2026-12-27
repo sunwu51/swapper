@@ -1,6 +1,7 @@
 package w.core;
 
 import w.Global;
+import w.util.ClassLoaderUtils;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -21,7 +22,10 @@ public class JsonBridgeBundle {
     public static String toJson(Object obj, int maxDepth) throws Throwable {
         ClassLoader parent = chooseParentClassLoader(obj);
         BridgeHandle handle = BRIDGES.get(parent);
-        if (handle == null) {
+        if (ClassLoaderUtils.isTemporaryClassLoader(parent)) {
+            // A script may return an anonymous object. Its loader lives only as long as the script.
+            handle = createBridge(parent);
+        } else if (handle == null) {
             BridgeHandle created = createBridge(parent);
             BridgeHandle existing = BRIDGES.putIfAbsent(parent, created);
             handle = existing == null ? created : existing;
@@ -59,7 +63,7 @@ public class JsonBridgeBundle {
         }
     }
 
-    public static class JsonBridgeClassLoader extends ClassLoader {
+    public static class JsonBridgeClassLoader extends ClassLoader implements w.util.ClassLoaderUtils.Temporary {
         private final ClassLoader agentClassLoader;
 
         public JsonBridgeClassLoader(ClassLoader parent) {

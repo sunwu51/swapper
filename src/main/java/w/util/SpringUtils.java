@@ -4,6 +4,7 @@ import javassist.LoaderClassPath;
 import lombok.Getter;
 import w.Global;
 
+
 import java.lang.management.ManagementFactory;
 import java.lang.management.RuntimeMXBean;
 import java.lang.reflect.InvocationTargetException;
@@ -25,7 +26,7 @@ public class SpringUtils {
     static volatile Object springBootApplicationContext;
     static volatile int springBootApplicationContextBeanCount = -1;
 
-    static final String APP_CTX_CLASS_NAME = "org.springframework.context.ApplicationContext";
+    public static final String APP_CTX_CLASS_NAME = "org.springframework.context.ApplicationContext";
     private static final Set<ClassLoader> appendedClassLoaders = ConcurrentHashMap.newKeySet();
 
     public static boolean isSpring() {
@@ -45,7 +46,7 @@ public class SpringUtils {
         int max = -1;
         for (Class<?> c : loadedClasses) {
             // if it is a spring boot fat jar, the class loader will be LaunchedURLClassLoader, for spring boot >1 and <3
-            if (c.getClassLoader() == null) {
+            if (c.getClassLoader() == null || ClassLoaderUtils.isTemporaryClassLoader(c.getClassLoader())) {
                 continue;
             }
             if (classLoaders.add(c.getClassLoader()) && appendedClassLoaders.add(c.getClassLoader())) {

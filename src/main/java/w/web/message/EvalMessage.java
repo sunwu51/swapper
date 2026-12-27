@@ -13,6 +13,8 @@ public class EvalMessage extends Message implements RequestMessage {
         type = MessageType.EVAL;
     }
 
+    String engine;
+
     String body;
 
     String classLoaderHash;
