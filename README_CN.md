@@ -101,8 +101,9 @@ $ curl -X POST http://localhost:8000/mcp -H 'Content-Type: application/json' -d 
 | `line_watch` | 在指定源码行执行前读取局部变量 | **`signature`**、**`line`**、`descriptor`、`engine`、`script`、`groovy`、`printFormat`、`depthForJson`、`maxHit`、`logId`、`classLoaderHash` |
 | `trace` | 打印方法内每个调用的耗时 | **`signature`**、`minCost`、`ignoreZero`、`includeNested`（默认 true）、`maxHit`、`logId`、`classLoaderHash` |
 | `monitor` | 在固定时间内统计方法的调用次数、异常、QPS 和耗时（min/avg/max、P50/P95/P99），到期打印一次汇总并自动卸载 | **`signature`**、`duration`（秒，默认 60，最大 3600）、`logId`、`classLoaderHash` |
+| `mbean` | 只读浏览 JMX MBean：内存、线程、GC、连接池等已经暴露的指标 | `action`（`list` 默认，或 `read`）、`query`（`list` 用，ObjectName 模式或普通文本）、`objectName`（`read` 必填，可用通配符）、`attributes`、`server`、`limit` |
 
-命中结果是异步产生的，用 `read_logs` 读取。`watch`、`outer_watch`、`trace` 命中 `maxHit` 次后自动卸载，不传时默认 100 次，也可以在目标 JVM 上用 `-DmaxHit` 修改默认值。
+`mbean` 直接返回结果。其他工具的命中结果是异步产生的，用 `read_logs` 读取。`watch`、`outer_watch`、`trace` 命中 `maxHit` 次后自动卸载，不传时默认 100 次，也可以在目标 JVM 上用 `-DmaxHit` 修改默认值。
 
 ### 修改
 
@@ -111,6 +112,7 @@ $ curl -X POST http://localhost:8000/mcp -H 'Content-Type: application/json' -d 
 | `change_body` | 替换整个方法体 | **`className`**、**`method`**、**`paramTypes`**（无参传 `[]`）、**`body`**、`engine`、`logId`、`classLoaderHash` |
 | `change_result` | 替换方法内某个调用的结果 | **`className`**、**`method`**、**`paramTypes`**、**`innerClassName`**（`*` 匹配任意类）、**`innerMethod`**、**`body`**、`engine`、`includeNested`（默认 true）、`logId`、`classLoaderHash` |
 | `replace_class` | 替换已加载的类 | **`className`**、**`content`**（`.class` 文件的 base64）、`logId`、`classLoaderHash` |
+| `mbean_write` | 修改 MBean 属性或触发操作，`reset` 无法还原 | **`action`**（`set` 或 `invoke`）、**`objectName`**、`attribute` 和 `value`（`set` 用）、`operation`、`args` 和 `signature`（`invoke` 用）、`server`、`logId` |
 
 `engine` 决定 `body` 用什么语言写：
 

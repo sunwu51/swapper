@@ -7,11 +7,11 @@ Usage: swapper.sh [option] [jsonParam]
 
 Options:
   --tools --watch --outer-watch --trace --line-watch --monitor --logs --decompile
-  --find-subclasses --list-classloaders --list --eval --kotlin-plugin --groovy-library --exec --change-return-types --change-body
+  --find-subclasses --list-classloaders --mbean --mbean-write --list --eval --kotlin-plugin --groovy-library --exec --change-return-types --change-body
   --change-result --replace-class --delete --reset
 
 Set SWAPPER_URL to override http://127.0.0.1:8000/mcp.
-Write options (--eval, --exec, --change-body, --change-result, --replace-class, --groovy-library)
+Write options (--eval, --exec, --change-body, --change-result, --replace-class, --groovy-library, --mbean-write)
 require SWAPPER_CONFIRM=YES after user confirmation.
 EOF
 }
@@ -34,6 +34,8 @@ case "$option" in
   --decompile) method="tools/call"; tool="decompile" ;;
   --find-subclasses) method="tools/call"; tool="find_subclasses" ;;
   --list-classloaders) method="tools/call"; tool="list_classloaders" ;;
+  --mbean) method="tools/call"; tool="mbean" ;;
+  --mbean-write) method="tools/call"; tool="mbean_write" ;;
   --kotlin-plugin) method="tools/call"; tool="kotlin_plugin" ;;
   --groovy-library) method="tools/call"; tool="groovy_library" ;;
   --list) method="tools/call"; tool="list_transformers" ;;
@@ -49,7 +51,7 @@ case "$option" in
 esac
 
 case "$option" in
-  --eval|--exec|--change-body|--change-result|--replace-class|--groovy-library)
+  --eval|--exec|--change-body|--change-result|--replace-class|--groovy-library|--mbean-write)
     if [[ "${SWAPPER_CONFIRM:-}" != "YES" ]]; then
       echo "${option} may execute or change code in the target JVM. Obtain user confirmation, then rerun with SWAPPER_CONFIRM=YES." >&2
       exit 77

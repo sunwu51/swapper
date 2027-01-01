@@ -1,3 +1,5 @@
+import { formatMBeans, formatMBeanWrite, type MBeanResult, type MBeanWriteResult } from "./mbean.js"
+
 export type ConnectionOptions = {
   url: string
   enabled: boolean
@@ -35,6 +37,7 @@ type JsonRpcResponse = {
 type JsonRpcRequest = {
   params?: {
     name?: string
+    arguments?: { query?: string }
   }
 }
 
@@ -84,13 +87,19 @@ function formatSseData(data: string): string {
   }
 }
 
-function formatJsonRpcResponse(response: JsonRpcResponse): string {
+export function formatJsonRpcResponse(response: JsonRpcResponse, request?: JsonRpcRequest): string {
   if (response.error) {
     return `[response:error] ${response.error.message ?? JSON.stringify(response.error)}`
   }
 
   const structured = response.result?.structuredContent
   if (structured) {
+    if (request?.params?.name === "mbean" && structured.success) {
+      return truncate(`[response] ${formatMBeans(structured.data as MBeanResult, request.params.arguments?.query)}`)
+    }
+    if (request?.params?.name === "mbean_write" && structured.success) {
+      return truncate(`[response] ${formatMBeanWrite(structured.data as MBeanWriteResult)}`)
+    }
     const prefix = structured.success === false || response.result?.isError ? "[response:error]" : "[response]"
     const data = stringifyData(structured.data)
     return truncate(data ? `${prefix} ${structured.message ?? ""}: ${data}` : `${prefix} ${structured.message ?? ""}`)
@@ -190,9 +199,9 @@ export function connectHttpTransport(options: ConnectionOptions): { send: (messa
         return
       }
       void (async () => {
-        let toolName: string | undefined
+        let request: JsonRpcRequest | undefined
         try {
-          toolName = (JSON.parse(message) as JsonRpcRequest).params?.name
+          request = JSON.parse(message) as JsonRpcRequest
         } catch {
           // The backend response remains authoritative for malformed requests.
         }
@@ -212,8 +221,8 @@ export function connectHttpTransport(options: ConnectionOptions): { send: (messa
           }
           try {
             const jsonResponse = JSON.parse(text) as JsonRpcResponse
-            if (shouldLogJsonRpcResponse(toolName, jsonResponse)) {
-              options.onLog(formatLog(formatJsonRpcResponse(jsonResponse)))
+            if (shouldLogJsonRpcResponse(request?.params?.name, jsonResponse)) {
+              options.onLog(formatLog(formatJsonRpcResponse(jsonResponse, request)))
             }
           } catch {
             options.onLog(formatLog(`[response] ${truncate(text)}`))

@@ -131,13 +131,55 @@ public class McpDispatcherTest {
         }
     }
 
+    @Test
+    void mbeanListAndReadRoundTrip() throws Exception {
+        JSONObject list = toolCall("mbean", JSON.parseObject("{'query':'java.lang:*'}"));
+        Assertions.assertTrue(list.getBooleanValue("success"), list.toString());
+        Assertions.assertTrue(list.getJSONObject("data").getJSONArray("mbeans").stream()
+                .anyMatch(item -> "java.lang:type=Memory".equals(((JSONObject) item).getString("objectName"))));
+
+        JSONObject read = toolCall("mbean", JSON.parseObject(
+                "{'action':'read','objectName':'java.lang:type=Memory','attributes':['HeapMemoryUsage']}"));
+        Assertions.assertTrue(read.getBooleanValue("success"), read.toString());
+        JSONArray attributes = read.getJSONObject("data").getJSONArray("mbeans").getJSONObject(0).getJSONArray("attributes");
+        Assertions.assertEquals(1, attributes.size());
+        Assertions.assertTrue(attributes.getJSONObject(0).getJSONObject("value").getLongValue("used") > 0);
+
+        for (String bad : new String[]{"{'action':'invoke'}", "{'action':'read'}", "{'limit':0}",
+                "{'action':'read','objectName':'missing:type=None'}", "{'action':'read','objectName':'not a name'}"}) {
+            JSONObject failure = toolCall("mbean", JSON.parseObject(bad));
+            Assertions.assertFalse(failure.getBooleanValue("success"), bad);
+            Assertions.assertFalse(failure.getString("message").isEmpty(), bad);
+        }
+    }
+
+    @Test
+    void mbeanWriteSetsAndInvokes() throws Exception {
+        String target = "'objectName':'java.lang:type=Memory'";
+        JSONObject set = toolCall("mbean_write", JSON.parseObject("{'action':'set'," + target
+                + ",'attribute':'Verbose','value':false}"));
+        Assertions.assertTrue(set.getBooleanValue("success"), set.toString());
+        Assertions.assertEquals(false, set.getJSONObject("data").getJSONObject("attribute").get("value"));
+        JSONObject invoke = toolCall("mbean_write", JSON.parseObject("{'action':'invoke'," + target + ",'operation':'gc'}"));
+        Assertions.assertTrue(invoke.getBooleanValue("success"), invoke.toString());
+        Assertions.assertTrue(invoke.getJSONObject("data").getBooleanValue("void"));
+        for (String bad : new String[]{"'attribute':'Verbose'", "'attribute':'Verbose','action':'set'", "'action':'read'"}) {
+            Assertions.assertFalse(toolCall("mbean_write", JSON.parseObject("{" + target + "," + bad + "}"))
+                    .getBooleanValue("success"), bad);
+        }
+    }
+
     private JSONObject libraryCall(JSONObject args) throws Exception {
+        return toolCall("groovy_library", args);
+    }
+
+    private JSONObject toolCall(String name, JSONObject args) throws Exception {
         JSONObject request = new JSONObject();
         request.put("jsonrpc","2.0");
-        request.put("id","library-test");
+        request.put("id","tool-test");
         request.put("method","tools/call");
         JSONObject params = new JSONObject();
-        params.put("name","groovy_library");
+        params.put("name",name);
         params.put("arguments",args);
         request.put("params",params);
         return JSON.parseObject(globalJson(dispatcher.dispatch(request.toJSONString())))
@@ -191,6 +233,14 @@ public class McpDispatcherTest {
             Assertions.assertEquals("integer", line.getJSONObject("properties").getJSONObject(key).getString("type"));
         }
         Assertions.assertNotNull(line.getJSONObject("properties").getJSONObject("classLoaderHash"));
+        JSONObject mbean = findTool(tools, "mbean");
+        Assertions.assertTrue(mbean.getString("description").contains("read-only"));
+        Assertions.assertEquals("[\"list\",\"read\"]", mbean.getJSONObject("inputSchema").getJSONObject("properties")
+                .getJSONObject("action").getJSONArray("enum").toString());
+        JSONObject mbeanWrite = findTool(tools, "mbean_write");
+        Assertions.assertTrue(mbeanWrite.getString("description").contains("Ask the user to confirm"));
+        Assertions.assertEquals("[\"action\",\"objectName\"]",
+                mbeanWrite.getJSONObject("inputSchema").getJSONArray("required").toString());
         JSONObject monitorSchema = findTool(tools, "monitor").getJSONObject("inputSchema");
         Assertions.assertEquals("integer", monitorSchema.getJSONObject("properties")
                 .getJSONObject("duration").getString("type"));

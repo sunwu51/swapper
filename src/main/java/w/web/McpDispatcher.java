@@ -9,6 +9,8 @@ import w.core.GroovyBundle;
 import w.core.KotlinExec;
 import w.core.compiler.KotlinPlugin;
 import w.core.GroovyLibraries;
+import w.core.MBeanBrowser;
+import w.core.MBeanWriter;
 import w.core.Swapper;
 import w.core.ClassTargetResolver;
 import w.core.model.SwapResult;
@@ -106,6 +108,19 @@ public class McpDispatcher {
         tools.add(tool("decompile", "Decompile a class currently loaded in the host JVM. The synchronous structured result includes decompiled source, original-to-decompiled line mapping, sourceLines grouped by declaringClass, method, descriptor and originalLine with decompiledLines for line_watch, and every bytecode INVOKE* call site with outer and inner signatures suitable for outer_watch. The source is also emitted through the normal logging/output path."));
         tools.add(tool("find_subclasses", "Find loaded subclasses or interface implementations in the host JVM. The tool first locates already-loaded target Class objects by fully qualified className, including multiple classloaders, then scans all loaded classes with target.isAssignableFrom(candidate). The result lists matching candidate class names and classloader identities, along with the target classloader they matched."));
         tools.add(tool("list_classloaders", "List ClassLoaders in the host JVM. With className, returns every loaded Class object matching that name. Without className, returns every current ClassLoader with its identity hash and loaded-class counts. Pass a returned classLoaderHash to any class-targeting transformation when duplicate class names exist."));
+        tools.add(tool("mbean", "Browse JMX MBeans in the host JVM, read-only. Use this for JVM memory, threads and GC, connection pools, "
+                + "Tomcat, Kafka and other metrics the application already exposes, without instrumenting code. "
+                + "list returns names without reading values. read returns attribute values, types and operation signatures. "
+                + "Each attribute is read separately, so a failing one has its own error field and the others are still returned. "
+                + "An attribute with neither value nor error is null. "
+                + "Values that look like credentials are masked. "
+                + "Attributes with editable true and operations with invokable true can be used with mbean_write."));
+        tools.add(tool("mbean_write", "Change the live application through JMX: set one attribute or invoke one operation of one MBean. "
+                + "Ask the user to confirm the exact MBean, attribute or operation and values first. Swapper reset cannot undo it. "
+                + "Use mbean read before, to get the current value and the operation parameters. "
+                + "set returns the previous value and the value read back afterwards, which the application may have adjusted. "
+                + "invoke runs synchronously and cannot be cancelled. Each attempt is logged to /log. "
+                + "Numbers, booleans, text, enums and arrays of these are supported. Use eval for other types."));
         tools.add(tool("exec", "Execute a complete source file against the selected classLoaderHash. Java (janino, default) replaces w.Exec and logs output. Kotlin requires the optional compiler plugin and runs a fresh top-level fun exec() once. Its return value is logged and returned as text."));
         tools.add(tool("eval", "Evaluate Groovy using a selected target ClassLoader. Use classLoaderHash to select it; when omitted, the current Global.getClassLoader() is used. Agent APIs such as w.Global and w.util.SpringUtils remain visible even when the target ClassLoader is isolated. Each target ClassLoader has an isolated Groovy engine and interactive binding, so variables persist across eval calls for the same loader but are not shared with other loaders. If the current process is a Spring application and its ApplicationContext has been detected, the built-in variable ctx is that Spring ApplicationContext, so agents can call ctx.getBean(SomeClass.class) or ctx.getBean(\"beanName\"). Only Groovy treats a leading ! as a shell command. The synchronous result returns a safe string representation of the expression result; complex host objects are not serialized as JSON. The same result is also logged to /log."));
         tools.add(tool("kotlin_plugin", "Check Kotlin support on the target JVM. Status returns the version, progress and "
@@ -260,6 +275,40 @@ public class McpDispatcher {
                 add(properties, "logId", stringProp("Optional correlation id for this lookup request."));
                 add(properties, "className", stringProp("Fully qualified class or interface name already loaded in the host JVM. Example: com.example.UserService or java.lang.Runnable."));
                 required.add("className");
+                break;
+            case "mbean":
+                Map<String, Object> mbeanAction = stringProp("list finds names, read returns attribute values.");
+                mbeanAction.put("enum", Arrays.asList("list", "read"));
+                mbeanAction.put("default", "list");
+                add(properties, "action", mbeanAction);
+                add(properties, "query", stringProp("list only. An ObjectName pattern when it contains a colon, for example java.lang:*, otherwise case-insensitive text such as hikari. Omit to list everything."));
+                add(properties, "objectName", stringProp("Required for read. An exact name such as java.lang:type=Memory, or a pattern to read several at once, such as java.lang:type=GarbageCollector,*"));
+                Map<String, Object> attributes = prop("array", "read only. Attribute names to read. Omit to read all.");
+                attributes.put("items", stringProp("Attribute name, for example HeapMemoryUsage."));
+                add(properties, "attributes", attributes);
+                add(properties, "server", stringProp("Optional MBeanServer id returned by list. Omit to search the platform server and every server registered by an application server."));
+                add(properties, "limit", integerProp("Maximum MBeans to return. list defaults to 200 and allows 10000, read defaults to 50 and allows 500. truncated tells when more matched."));
+                break;
+            case "mbean_write":
+                add(properties, "logId", stringProp("Optional correlation id for the log entry of this change. Reuse this same value as read_logs.logId."));
+                Map<String, Object> writeAction = stringProp("set changes an attribute, invoke calls an operation.");
+                writeAction.put("enum", Arrays.asList("set", "invoke"));
+                add(properties, "action", writeAction);
+                add(properties, "objectName", stringProp("Exact name of one MBean, no pattern. Example: com.zaxxer.hikari:type=PoolConfig (HikariPool-1)"));
+                add(properties, "server", stringProp("MBeanServer id returned by mbean. Only required when the name exists in several servers."));
+                add(properties, "attribute", stringProp("Required for set. Attribute name, for example MaximumPoolSize."));
+                Map<String, Object> anyValue = new LinkedHashMap<>();
+                anyValue.put("description", "Required for set. New value as JSON, null included. Scalars may also be text, use that for integers above 2^53. A masked ****** value is rejected.");
+                add(properties, "value", anyValue);
+                add(properties, "operation", stringProp("Required for invoke. Operation name, for example softEvictConnections."));
+                Map<String, Object> invokeArgs = prop("array", "invoke only. Arguments in declared order, same rules as value. Omit when there are none.");
+                invokeArgs.put("items", new LinkedHashMap<>());
+                add(properties, "args", invokeArgs);
+                Map<String, Object> signature = prop("array", "invoke only. Parameter types as returned by mbean read in parameters[].type. Only needed when overloads take the same number of arguments.");
+                signature.put("items", stringProp("Type name, for example int or [Ljava.lang.String;"));
+                add(properties, "signature", signature);
+                required.add("action");
+                required.add("objectName");
                 break;
             case "exec":
                 add(properties, "logId", stringProp("Optional correlation id for logs emitted by Global.info/Global.error inside w.Exec. Reuse this same value as read_logs.logId."));
@@ -472,6 +521,10 @@ public class McpDispatcher {
                 return findSubclasses(args.toJavaObject(FindSubclassesMessage.class));
             case "list_classloaders":
                 return listClassLoaders(args.getString("className"));
+            case "mbean":
+                return mbean(args);
+            case "mbean_write":
+                return mbeanWrite(args);
             case "exec":
                 return exec(args.toJavaObject(ExecMessage.class), traceId);
             case "eval":
@@ -563,6 +616,50 @@ public class McpDispatcher {
         } catch (Throwable e) {
             return toolResult(false, e.getMessage(), null);
         }
+    }
+
+    private Map<String, Object> mbean(JSONObject args) {
+        try {
+            String action = args.getString("action");
+            if (action == null || "list".equals(action)) {
+                return toolResult(true, "mbeans listed",
+                        MBeanBrowser.list(args.getString("query"), args.getString("server"), args.getInteger("limit")));
+            }
+            if ("read".equals(action)) {
+                return toolResult(true, "mbeans read", MBeanBrowser.read(args.getString("objectName"),
+                        args.getList("attributes", String.class), args.getString("server"), args.getInteger("limit")));
+            }
+            return toolResult(false, "action must be list or read", null);
+        } catch (Throwable e) {
+            return mbeanFailure(e);
+        }
+    }
+
+    private Map<String, Object> mbeanWrite(JSONObject args) {
+        try {
+            String action = args.getString("action");
+            String objectName = args.getString("objectName");
+            String server = args.getString("server");
+            if ("set".equals(action)) {
+                if (!args.containsKey("value")) {
+                    return toolResult(false, "value is required for set", null);
+                }
+                return toolResult(true, "attribute set",
+                        MBeanWriter.set(objectName, server, args.getString("attribute"), args.get("value")));
+            }
+            if ("invoke".equals(action)) {
+                return toolResult(true, "operation invoked", MBeanWriter.invoke(objectName, server,
+                        args.getString("operation"), args.getJSONArray("args"), args.getList("signature", String.class)));
+            }
+            return toolResult(false, "action must be set or invoke", null);
+        } catch (Throwable e) {
+            return mbeanFailure(e);
+        }
+    }
+
+    private Map<String, Object> mbeanFailure(Throwable e) {
+        boolean described = e instanceof IllegalArgumentException || e instanceof IllegalStateException;
+        return toolResult(false, described ? e.getMessage() : e.toString(), null);
     }
 
     private Map<String, Object> groovyLibrary(JSONObject args) {
