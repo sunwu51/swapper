@@ -45,6 +45,6 @@ export function prepare(tab, draft) {
   try {
     return { payload: buildPayload(tab, args) }
   } catch (error) {
-    return { error: String(error) }
+    return { error: error.message }
   }
 }

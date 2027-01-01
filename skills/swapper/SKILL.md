@@ -54,6 +54,8 @@ The `.cmd` wrapper delegates JSON handling to the PowerShell included with suppo
 | `--decompile` | `{"className":"pkg.Class","logId":"id"}` | Decompile a loaded class. The synchronous result includes source, line mapping, and `INVOKE*` call sites whose `outerSignature`/`innerSignature` can be passed to outer-watch; output is also available through `--logs`. Each invocation keeps its actual `originalLine` (-1 when absent). `decompiledLine` is best effort. Inspect calls keeps unlocated methods selectable. Overloads are displayed separately, but outer-watch matches by name. Optional: `classLoaderHash`. |
 | `--find-subclasses` | `{"className":"pkg.Interface"}` | Find loaded implementations/subclasses, including classloader identity. |
 | `--list-classloaders` | `{"className":"pkg.Class"}` | List loaded copies of one class and their ClassLoader identity hashes. Omit `className` to list all current ClassLoaders. |
+| `--mbean` | `{"action":"read","objectName":"java.lang:type=Memory"}` | Browse JMX MBeans, read-only. `list` (default) takes an optional `query`, `read` takes `objectName` and optional `attributes`. Optional for both: `server`, `limit`. |
+| `--mbean-write` | `{"action":"set","objectName":"com.zaxxer.hikari:type=PoolConfig (HikariPool-1)","attribute":"MaximumPoolSize","value":20}` | Set one attribute, or `invoke` one `operation` with optional `args` and `signature`. Needs user confirmation and cannot be undone by `--reset`. Optional: `server`, `logId`. |
 | `--list` | `{}` | List active transformers and their UUIDs. |
 | `--kotlin-plugin` | `{"action":"status"}` | Check target-side Kotlin support, download progress and manual installation instructions. Only use `install` on explicit user request with `SWAPPER_CONFIRM=YES`. |
 | `--eval` | `{"body":"ctx.getBean(\"myBean\")","logId":"id"}` | Evaluate Groovy interactively in the target JVM. Optional: `engine`, `classLoaderHash`. For Spring, `ctx` is the detected ApplicationContext. For Groovy, prefix body with `!` only for an intentionally requested host shell command. |
@@ -325,10 +327,74 @@ latency percentile (approx, within 1.6%): p50 11.141ms, p95 52.429ms, p99 310.37
 - For async methods the cost ends when the method returns, not when its future completes.
 - `--delete` or `--reset` ends the window early and still logs the summary.
 
+## Read MBeans
+
+Requires Swapper 0.0.28+ in the target JVM. Use `--mbean` first for questions about memory, threads, GC, connection pools
+or other metrics the application already publishes through JMX. It installs
+nothing, changes nothing and needs no confirmation or cleanup. The result is
+returned directly, so there is no `--logs` step.
+
+```sh
+# Find names. A query with a colon is an ObjectName pattern, anything else is searched as text.
+skills/swapper/scripts/swapper.sh --mbean '{"query":"hikari"}'
+
+# Read everything, or only some attributes of every match.
+skills/swapper/scripts/swapper.sh --mbean '{"action":"read","objectName":"java.lang:type=Threading"}'
+skills/swapper/scripts/swapper.sh --mbean '{"action":"read","objectName":"java.lang:type=GarbageCollector,*","attributes":["CollectionCount","CollectionTime"]}'
+```
+
+| Question | `objectName` |
+| --- | --- |
+| Heap and non-heap usage | `java.lang:type=Memory` |
+| One memory pool | `java.lang:type=MemoryPool,*` |
+| Thread counts | `java.lang:type=Threading` |
+| GC count and time | `java.lang:type=GarbageCollector,*` |
+| CPU and system load | `java.lang:type=OperatingSystem` |
+| HikariCP pools | `com.zaxxer.hikari:*` (only with `registerMbeans=true`) |
+| Tomcat thread pools | `*:type=ThreadPool,*` (Spring Boot needs `server.tomcat.mbeanregistry.enabled=true`) |
+
+- `list` returns 200 names by default and `read` 50 MBeans. `truncated` and
+  `matched` tell when more matched. Narrow the query or raise `limit`.
+- An attribute with `error` could not be read, for example an unsupported
+  threshold. An attribute with neither `value` nor `error` is null.
+- Counters are totals since startup. Read twice to get a rate.
+- Integers above 2^53 and NaN are returned as text.
+- Values that look like passwords or tokens are shown as `******`.
+- Application servers can register their own MBeanServer. All of them are
+  searched. Pass `server` from the result to select one.
+
+## Change an MBean
+
+`--mbean-write` sets an attribute or invokes an operation of the live
+application. Read the MBean first: attributes with `"editable":true` and
+operations with `"invokable":true` are supported. Show the user the exact
+MBean, the current and the new value or the arguments, and wait for
+confirmation before running it with `SWAPPER_CONFIRM=YES`.
+
+```sh
+SWAPPER_CONFIRM=YES skills/swapper/scripts/swapper.sh --mbean-write '{"action":"set","objectName":"com.zaxxer.hikari:type=PoolConfig (HikariPool-1)","attribute":"MaximumPoolSize","value":20}'
+SWAPPER_CONFIRM=YES skills/swapper/scripts/swapper.sh --mbean-write '{"action":"invoke","objectName":"com.zaxxer.hikari:type=Pool (HikariPool-1)","operation":"softEvictConnections"}'
+SWAPPER_CONFIRM=YES skills/swapper/scripts/swapper.sh --mbean-write '{"action":"invoke","objectName":"java.util.logging:type=Logging","operation":"setLoggerLevel","args":["com.example","FINE"]}'
+```
+
+- `set` returns `previous` and the `attribute` read back afterwards. The
+  application may cap or ignore a value, so report the value read back.
+  To restore the old value, set `previous` again.
+- `--reset` and `--delete` only undo bytecode changes, never these.
+- `objectName` is one exact name, patterns are rejected.
+- `invoke` waits for the operation and cannot be cancelled. Heap dumps, GC and
+  similar operations pause the application.
+- Pass `signature` with the `parameters[].type` values only when the error says
+  that several overloads match.
+- Values containing the mask `******` are rejected. Ask the user for the real
+  credential instead of copying a value that was read.
+- Maps and other complex types need `--eval`.
+- Each attempt is logged under `logId`, with credentials masked.
+
 ## Safety and cleanup
 
-`--change-body`, `--change-result`, `--replace-class`, `--exec`, and `--eval`
-can change runtime behavior or execute code. Before any of them, explain the
+`--change-body`, `--change-result`, `--replace-class`, `--exec`, `--eval`, and
+`--mbean-write` can change runtime behavior or execute code. Before any of them, explain the
 exact effect and ask the user to confirm. After confirmation, prefix the call
 with `SWAPPER_CONFIRM=YES`; the script rejects a write operation otherwise. The library wrapper `--groovy-library` also requires this flag because its actions may compile, execute or modify registered code.
 

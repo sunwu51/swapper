@@ -110,8 +110,9 @@ Call `tools/list` for the full schemas. Parameters in **bold** are required. Two
 | `line_watch` | Read live locals before a source line | **`signature`**, **`line`**, `descriptor`, `engine`, `script`, `groovy`, `printFormat`, `depthForJson`, `maxHit`, `logId`, `classLoaderHash` |
 | `trace` | Log the cost of each call made inside a method | **`signature`**, `minCost`, `ignoreZero`, `includeNested` (default true), `maxHit`, `logId`, `classLoaderHash` |
 | `monitor` | Count calls, exceptions, QPS and latency (min/avg/max, P50/P95/P99) of a method for a fixed time, then log one summary and uninstall | **`signature`**, `duration` (seconds, default 60, max 3600), `logId`, `classLoaderHash` |
+| `mbean` | Browse JMX MBeans, read-only: memory, threads, GC, connection pools and other published metrics | `action` (`list`, default; `read`), `query` (ObjectName pattern or text, for `list`), `objectName` (required for `read`, may be a pattern), `attributes`, `server`, `limit` |
 
-Hits are asynchronous. Read them with `read_logs`. `watch`, `outer_watch` and `trace` uninstall themselves after `maxHit` hits. When omitted, the default is 100, or the value of `-DmaxHit` in the target JVM.
+`mbean` answers directly. Hits of the other tools are asynchronous. Read them with `read_logs`. `watch`, `outer_watch` and `trace` uninstall themselves after `maxHit` hits. When omitted, the default is 100, or the value of `-DmaxHit` in the target JVM.
 
 ### Change
 
@@ -120,6 +121,7 @@ Hits are asynchronous. Read them with `read_logs`. `watch`, `outer_watch` and `t
 | `change_body` | Replace a whole method body | **`className`**, **`method`**, **`paramTypes`** (`[]` for no arguments), **`body`**, `engine`, `logId`, `classLoaderHash` |
 | `change_result` | Replace the result of a call made inside a method | **`className`**, **`method`**, **`paramTypes`**, **`innerClassName`** (`*` matches any owner), **`innerMethod`**, **`body`**, `engine`, `includeNested` (default true), `logId`, `classLoaderHash` |
 | `replace_class` | Replace a loaded class | **`className`**, **`content`** (base64 of the `.class` file), `logId`, `classLoaderHash` |
+| `mbean_write` | Set an MBean attribute or invoke an operation. `reset` cannot undo it | **`action`** (`set` or `invoke`), **`objectName`**, `attribute` and `value` (for `set`), `operation`, `args` and `signature` (for `invoke`), `server`, `logId` |
 
 `engine` selects the language of `body`:
 

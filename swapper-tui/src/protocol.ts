@@ -102,8 +102,8 @@ function compactArgs(args: Record<string, unknown>): Record<string, unknown> {
   )
 }
 
-function toolCall(name: string, args: Record<string, unknown>): string {
-  args = compactArgs(args)
+function toolCall(name: string, args: Record<string, unknown>, verbatim: Record<string, unknown> = {}): string {
+  args = { ...compactArgs(args), ...verbatim }
   const id = String(args.logId ?? randomString(4))
   return JSON.stringify({
     jsonrpc: "2.0",
@@ -325,6 +325,55 @@ export const menu: FunctionDefinition[] = [
       className: params[0],
       ...optionalClassLoaderHash(params[1] ?? "")
     })
+  },
+  {
+    name: "MBean",
+    params: [
+      { name: "Action", inputType: "select", checker: () => true, value: "list",
+        options: [
+          { name: "List", value: "list", description: "Find names. Leave the next field empty to count MBeans by domain" },
+          { name: "Read", value: "read", description: "Read attribute values. Nothing is changed in the target JVM" }
+        ] },
+      { name: "ObjectName (or text for List)", inputType: "text", checker: () => true, value: "" },
+      { name: "Attributes (Read: comma separated, empty for all)", inputType: "text", checker: () => true, value: "" }
+    ],
+    toPayload: (params: string[]) => {
+      const target = params[1].trim()
+      if (params[0] !== "read") return toolCall("mbean", { ...commonArgs(), action: "list", query: target })
+      if (!target) throw new Error("ObjectName is required for Read, e.g. java.lang:type=Memory")
+      const attributes = params[2].split(",").map((name) => name.trim()).filter(Boolean)
+      return toolCall("mbean", {
+        ...commonArgs(), action: "read", objectName: target,
+        attributes: attributes.length ? attributes : undefined
+      })
+    }
+  },
+  {
+    name: "MBeanWrite",
+    params: [
+      { name: "Action", inputType: "select", checker: () => true, value: "set",
+        options: [
+          { name: "Set", value: "set", description: "Change one attribute. Reset cannot undo it" },
+          { name: "Invoke", value: "invoke", description: "Run one operation. It cannot be cancelled or undone" }
+        ] },
+      { name: "ObjectName (exact)", inputType: "text", checker: nonEmptyChecker, value: "" },
+      { name: "Attribute or operation", inputType: "text", checker: nonEmptyChecker, value: "" },
+      { name: "Value or JSON arguments (Set: the value as text. Invoke: a JSON array)", inputType: "textarea", checker: () => true, value: "" },
+      { name: "Parameter types (Invoke: JSON array, only for ambiguous overloads)", inputType: "text", checker: jsonArrayChecker, value: "" }
+    ],
+    toPayload: (params: string[]) => {
+      const target = { ...commonArgs(), action: params[0], objectName: params[1].trim() }
+      const member = params[2].trim()
+      if (params[0] === "invoke") {
+        const signature = parseJsonArray(params[4])
+        return toolCall("mbean_write", {
+          ...target, operation: member, args: parseJsonArray(params[3]),
+          signature: signature.length ? signature : undefined
+        })
+      }
+      // Sent as text, the server converts it to the declared type. An empty text is a valid value.
+      return toolCall("mbean_write", { ...target, attribute: member }, { value: params[3] })
+    }
   },
   {
     name: "Eval",
